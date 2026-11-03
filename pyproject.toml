@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 local = ["faster-whisper>=1.1", "av>=11,<16"]  # av 19 rozbíjí faster-whisper (metadata_errors)
+tts = ["piper-tts>=1.3"]  # bezplatný offline hlas (záloha za OpenAI/ElevenLabs)
 
 [project.scripts]
 clipper = "clipper.cli:app"

@@ -26,8 +26,11 @@ def _headers(extra: dict | None = None) -> dict:
 
 
 def build_fields(cfg: PublishConfig, title: str, description: str, hashtags: list[str],
-                 request_id: str) -> list[tuple[str, str]]:
+                 request_id: str, kind: str = "cut") -> list[tuple[str, str]]:
+    """kind: cut (výstřižek) | short (AI short) | longform (jen YouTube, 16:9)."""
     tags = [h if h.startswith("#") else f"#{h}" for h in hashtags]
+    platforms = ["youtube"] if kind == "longform" else cfg.platforms
+    ai = kind in ("short", "longform")
     caption = " ".join([title, *tags]).strip()
     yt_title = title if len(title) <= 90 else title[:87].rstrip() + "…"
     fields: list[tuple[str, str]] = [
@@ -37,25 +40,29 @@ def build_fields(cfg: PublishConfig, title: str, description: str, hashtags: lis
         ("request_id", request_id),
         ("external_id", request_id),
     ]
-    fields += [("platform[]", p) for p in cfg.platforms]
-    if "youtube" in cfg.platforms:
+    fields += [("platform[]", p) for p in platforms]
+    if "youtube" in platforms:
         fields += [
-            ("youtube_title", f"{yt_title} #shorts"[:100]),
+            ("youtube_title", yt_title if kind == "longform" else f"{yt_title} #shorts"[:100]),
             ("youtube_description", "\n\n".join(x for x in [description, " ".join(tags)] if x)),
             ("privacyStatus", cfg.youtube_privacy),
         ]
         fields += [("tags[]", t.lstrip("#")) for t in tags]
-    if "tiktok" in cfg.platforms:
+    if "tiktok" in platforms:
         fields.append(("tiktok_title", caption[:2200]))
-    if "instagram" in cfg.platforms:
+        if ai:
+            fields.append(("is_aigc", "true"))  # označení AI obsahu (pravidla TikToku)
+    if "instagram" in platforms:
         fields += [("instagram_title", "\n\n".join(x for x in [title, description, " ".join(tags)] if x)[:2200]),
                    ("media_type", "REELS")]
+        if ai:
+            fields.append(("is_ai_generated", "true"))
     return fields
 
 
 def upload(video: Path, cfg: PublishConfig, title: str, description: str, hashtags: list[str],
-           request_id: str) -> dict:
-    fields = build_fields(cfg, title, description, hashtags, request_id)
+           request_id: str, kind: str = "cut") -> dict:
+    fields = build_fields(cfg, title, description, hashtags, request_id, kind)
     if get_settings().dry_run:
         log.info("[DRY RUN] Upload-Post %s: %s", video.name, fields)
         return {"success": True, "dry_run": True, "request_id": request_id}

@@ -1,0 +1,124 @@
+"""Týdenní dlouhé video (5–10 min, 16:9) z nejlepších nápadů kanálu za poslední dny."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import timedelta
+
+from pydantic import BaseModel, Field
+
+from clipper import claude
+from clipper.config import ClientConfig
+from clipper.db import Clip, ClipKind, ClipStatus, Video, VideoStatus, select, session, utcnow
+from clipper.download import video_dir
+from clipper.explainer.produce import produce
+from clipper.explainer.scripts import Line
+
+log = logging.getLogger(__name__)
+
+
+class Chapter(BaseModel):
+    title: str = Field(description="Chapter title for the YouTube chapter list, max 40 characters")
+    lines: list[Line]
+
+
+class LongScript(BaseModel):
+    title: str = Field(description="YouTube title, max 70 characters, curiosity-driven but honest")
+    description: str = Field(description="2-4 sentence video description (no chapter list)")
+    hashtags: list[str] = Field(description="3-5 hashtags including #")
+    intro: list[Line] = Field(description="Hook + promise of the video, 3-6 sentences")
+    chapters: list[Chapter]
+    outro: list[Line] = Field(description="Wrap-up with the key lesson and a subscribe call-to-action")
+
+
+SYSTEM = """You are the head writer of a faceless YouTube channel. You turn a set of short-video \
+ideas into one cohesive long-form narrated video (8-10 minutes, 1100-1400 words total).
+
+Rules:
+- Original wording only; the ideas came from podcasts, so explain them in your own words, \
+add context, concrete examples and practical takeaways. Never quote at length.
+- Intro: a strong hook in the first sentence and a clear promise of what the viewer will learn.
+- One chapter per idea, in the most compelling order, with smooth transitions between chapters.
+- Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Outro: tie the ideas together into one lesson and ask viewers to subscribe."""
+
+
+def _week_id(cfg: ClientConfig) -> str:
+    y, w, _ = utcnow().isocalendar()
+    return f"comp:{cfg.name}:{y}-W{w:02d}"
+
+
+def _fmt(t: float) -> str:
+    t = int(t)
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+def build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
+    lf = cfg.explainer.longform
+    vid = _week_id(cfg)
+    with session() as s:
+        if s.get(Video, vid) and not force:
+            log.info("Long-form %s už existuje", vid)
+            return None
+        since = utcnow() - timedelta(days=14)
+        shorts = [c for c in s.exec(
+            select(Clip).join(Video).where(Video.client == cfg.name, Clip.kind == ClipKind.SHORT,
+                                           Clip.created_at >= since)
+            .order_by(Clip.score.desc()))
+            if c.status not in (ClipStatus.REJECTED, ClipStatus.FAILED) and "longform_id" not in c.payload]
+    picked = shorts[:lf.ideas]
+    if len(picked) < 3:
+        log.info("Long-form %s: málo nápadů (%d), přeskakuji", cfg.name, len(picked))
+        return None
+
+    ideas = []
+    for c in picked:
+        p = c.payload
+        ideas.append(f"## {p.get('title')}\nIdea: {p.get('angle')}\nShort script: "
+                     + " ".join(line["text"] for line in p.get("lines", [])))
+    user = (f"Write the long-form video in {cfg.explainer.language} from these {len(ideas)} ideas"
+            f"{f' (channel niche: {cfg.explainer.niche})' if cfg.explainer.niche else ''}:\n\n"
+            + "\n\n".join(ideas))
+    script = claude.parse(SYSTEM, user, LongScript, label="long-form scénář")
+
+    # Zploštění na věty + index začátku každé kapitoly
+    lines: list[Line] = list(script.intro)
+    chapter_starts = [("Intro", 0)]
+    for ch in script.chapters:
+        chapter_starts.append((ch.title, len(lines)))
+        lines.extend(ch.lines)
+    chapter_starts.append(("Wrap-up", len(lines)))
+    lines.extend(script.outro)
+
+    with session() as s:
+        video = s.get(Video, vid) or Video(id=vid, client=cfg.name, source="compilation")
+        video.title, video.status, video.language = script.title, VideoStatus.DONE, cfg.explainer.language
+        s.add(video)
+        s.commit()
+
+    out = video_dir(vid) / "longform.mp4"
+    res = produce([ln.text for ln in lines], [ln.broll for ln in lines], cfg, out,
+                  landscape=True, seed=abs(hash(vid)) % 1000)
+
+    chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
+    sources = sorted({(c.payload.get("source_title", ""), c.payload.get("source_url", "")) for c in picked})
+    src_txt = "\n".join(f"• {t} – {u}" for t, u in sources if u)
+    credits = f"Footage: Pexels ({', '.join(res.credits[:8])})" if res.credits else ""
+    description = "\n\n".join(x for x in [
+        script.description, "Chapters:\n" + chapters, "Ideas inspired by:\n" + src_txt if src_txt else "",
+        "Narration: AI voice. " + credits] if x)
+
+    with session() as s:
+        clip = Clip(video_id=vid, idx=1, kind=ClipKind.LONGFORM, start=0, end=res.duration,
+                    score=max(c.score for c in picked), title=script.title, description=description,
+                    hashtags_json=json.dumps(script.hashtags), file_path=str(out),
+                    payload_json=script.model_dump_json(), status=ClipStatus.RENDERED)
+        s.add(clip)
+        for c in picked:  # nápady použité v kompilaci už znovu nepoužívat
+            c.payload_json = json.dumps({**c.payload, "longform_id": vid})
+            s.add(c)
+        s.commit()
+        s.refresh(clip)
+    log.info("Long-form %s: %.0f s, %d kapitol", vid, res.duration, len(script.chapters))
+    return clip

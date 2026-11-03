@@ -47,6 +47,36 @@ def add(source: str = typer.Argument(..., help="YouTube URL nebo cesta k souboru
 
 
 @app.command()
+def explain(source: str = typer.Argument(..., help="URL nebo soubor epizody (anglický podcast)"),
+            client: str = typer.Option(..., "--client", "-c"),
+            force: bool = typer.Option(True, help="Ignorovat min. délku zdroje")):
+    """Explainer: z nápadů epizody vyrobí vlastní shorty s AI hlasem (klient musí mít mode: explainer)."""
+    if get_client(client).mode != "explainer":
+        raise typer.BadParameter(f"Klient {client} nemá v konfiguraci mode: explainer")
+    v, added = add_video(client, source)
+    typer.echo(f"{'Přidáno' if added else 'Už existuje'}: {v.id} [{v.status}]")
+    pipeline.process_video(v.id, force=force)
+    _print_clips(v.id)
+
+
+@app.command()
+def longform(client: str = typer.Option(..., "--client", "-c"),
+             force: bool = typer.Option(False, help="Sestavit znovu, i když tento týden už existuje")):
+    """Sestaví týdenní dlouhé video z nejlepších nápadů kanálu."""
+    from clipper.explainer.longform import build_longform
+
+    cfg = get_client(client)
+    clip = build_longform(cfg, force=force)
+    if not clip:
+        typer.echo("Nic k sestavení (málo nápadů, nebo tento týden už hotovo – viz --force).")
+        return
+    pipeline._route_for_approval(clip, cfg)
+    pipeline._save(clip)
+    typer.echo(f"#{clip.id} {clip.title} ({clip.duration / 60:.1f} min) [{clip.status}]\n{clip.file_path}")
+    typer.echo(clip.description)
+
+
+@app.command()
 def process(selector: str = typer.Option("auto")):
     """Jednorázově zpracuje frontu, naplánuje a odešle splatné příspěvky."""
     n = pipeline.process_queue(selector)
@@ -85,6 +115,7 @@ def worker():
     sched.add_job(safe(pipeline.schedule_approved), "interval", minutes=1)
     sched.add_job(safe(pipeline.publish_due), "interval", minutes=1)
     sched.add_job(safe(pipeline.check_uploads), "interval", minutes=2)
+    sched.add_job(safe(pipeline.maybe_build_longforms), "interval", hours=1, next_run_time=_now())
     notify.send("🤖 clipper worker spuštěn")
     sched.start()
 
@@ -105,7 +136,8 @@ def status(limit: int = 20):
             for c in s.exec(select(Clip).where(Clip.video_id == v.id).order_by(Clip.idx)):
                 post = s.exec(select(Post).where(Post.clip_id == c.id)).first()
                 when = f" → {post.scheduled_at:%Y-%m-%d %H:%M} UTC [{post.status}]" if post else ""
-                typer.echo(f"    #{c.id:<4} {c.status:<18} {c.start:7.1f}–{c.end:7.1f}s  {c.title[:50]}{when}")
+                typer.echo(f"    #{c.id:<4} {c.kind:<8} {c.status:<18} {c.start:7.1f}–{c.end:7.1f}s  "
+                           f"{c.title[:50]}{when}")
 
 
 @app.command()
@@ -137,6 +169,8 @@ def retry(video_id: str, from_step: str = typer.Option(
                 for p in s.exec(select(Post).where(Post.clip_id == c.id)):
                     s.delete(p)
                 s.delete(c)
+        if from_step in ("transcribe", "select"):
+            (video_dir(v.id) / "scripts.json").unlink(missing_ok=True)
         if from_step == "transcribe":
             (video_dir(v.id) / "transcript.json").unlink(missing_ok=True)
         if from_step == "transcribe" or (from_step == "auto" and v.status in (VideoStatus.FAILED, VideoStatus.SKIPPED)):
@@ -161,7 +195,7 @@ def _print_clips(video_id: str) -> None:
         if v.error:
             typer.echo(f"  ⚠ {v.error}")
         for c in s.exec(select(Clip).where(Clip.video_id == video_id).order_by(Clip.idx)):
-            typer.echo(f"  #{c.id} {c.start:.1f}–{c.end:.1f}s ({c.duration:.0f}s) skóre {c.score} [{c.status}]")
+            typer.echo(f"  #{c.id} {c.kind} {c.start:.1f}–{c.end:.1f}s ({c.duration:.0f}s) skóre {c.score} [{c.status}]")
             typer.echo(f"     {c.title}")
             if c.file_path:
                 typer.echo(f"     {c.file_path}")

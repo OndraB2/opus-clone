@@ -14,7 +14,7 @@ from pathlib import Path
 
 from clipper import notify
 from clipper.config import ClientConfig, get_client, load_clients
-from clipper.db import (Clip, ClipStatus, Post, PostStatus, Video, VideoStatus, kv_get, kv_set,
+from clipper.db import (Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, kv_get, kv_set,
                         select, session, utcnow)
 from clipper.download import extract_audio, fetch_info, fetch_section, is_local, probe, video_dir
 from clipper.ingest import folder, youtube_rss
@@ -128,6 +128,99 @@ def _route_for_approval(c: Clip, cfg: ClientConfig) -> None:
     c.status = ClipStatus.APPROVED
 
 
+# ---------------------------------------------------------------- explainer režim
+
+def _step_scripts(v: Video, cfg: ClientConfig) -> None:
+    """Nápady z epizody → původní scénáře (uložené jako klipy typu short)."""
+    from clipper.explainer.scripts import ScriptPlan, filter_scripts, write_scripts
+
+    d = video_dir(v.id)
+    t = Transcript.model_validate_json((d / "transcript.json").read_text())
+    cache = d / "scripts.json"  # placený výstup Claude – při pozdější chybě se nevolá znovu
+    if cache.exists():
+        raw = ScriptPlan.model_validate_json(cache.read_text()).scripts
+    else:
+        with session() as s:
+            known = [c.payload.get("angle", "") for c in s.exec(
+                select(Clip).join(Video).where(Video.client == cfg.name, Clip.kind == ClipKind.SHORT,
+                                               Clip.video_id != v.id))]
+        raw = write_scripts(t, cfg, v.title, [a for a in known if a])
+        cache.write_text(ScriptPlan(scripts=raw).model_dump_json(indent=1))
+    scripts = filter_scripts(raw, t, cfg)
+    if not scripts:
+        raise RuntimeError("Žádný scénář neprošel kontrolou kvality/originality")
+    with session() as s:
+        for old in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status == ClipStatus.PLANNED)):
+            s.delete(old)
+        for i, sc in enumerate(scripts, 1):
+            payload = {**sc.model_dump(), "source_title": v.title, "source_url": v.source}
+            s.add(Clip(video_id=v.id, idx=i, kind=ClipKind.SHORT, start=sc.source_ts, end=sc.source_ts,
+                       score=sc.score, hook_text=sc.lines[0].text, title=sc.title,
+                       description=sc.description, hashtags_json=json.dumps(sc.hashtags, ensure_ascii=False),
+                       payload_json=json.dumps(payload, ensure_ascii=False)))
+        v.status = VideoStatus.SELECTED
+        s.add(v)
+        s.commit()
+    log.info("%s: %d scénářů", v.id, len(scripts))
+
+
+def explainer_description(desc: str, sources: list[tuple[str, str]], credits: list[str]) -> str:
+    """Popisek s uvedením zdroje nápadu a AI hlasu (transparentnost + pravidla platforem)."""
+    src = "\n".join(f"Idea inspired by: {t} – {u}" for t, u in sources if u and not u.startswith("/"))
+    foot = "Narration: AI voice." + (f" Footage: Pexels ({', '.join(credits[:6])})." if credits else "")
+    return "\n\n".join(x for x in [desc, src, foot] if x)
+
+
+def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
+    from clipper.explainer.produce import produce
+
+    d = video_dir(v.id)
+    with session() as s:
+        clips = list(s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status == ClipStatus.PLANNED)
+                            .order_by(Clip.idx)))
+    for c in clips:
+        p = c.payload
+        lines = [ln["text"] for ln in p["lines"]] + [cfg.explainer.cta]
+        broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]]
+        res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0)
+        c.file_path = str(res.file)
+        c.end = c.start + res.duration
+        c.description = explainer_description(p.get("description", ""), [(v.title, v.source)], res.credits)
+        c.payload_json = json.dumps({**p, "voice": res.voice}, ensure_ascii=False)
+        c.status = ClipStatus.RENDERED
+        _route_for_approval(c, cfg)
+        _save(c)
+    v.status = VideoStatus.DONE
+    v.error = ""
+    _save(v)
+    notify.send(f"🎙️ {cfg.name}: {len(clips)} shortů z nápadů „{v.title}“ hotovo")
+
+
+def maybe_build_longforms() -> None:
+    """Jednou týdně (v nastavený den) sestaví long-form pro kanály v režimu explainer."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from clipper.explainer.longform import build_longform
+
+    for cfg in load_clients().values():
+        lf = cfg.explainer.longform
+        if cfg.mode != "explainer" or not lf.enabled:
+            continue
+        if datetime.now(ZoneInfo(cfg.publish.timezone)).weekday() != lf.weekday:
+            continue
+        try:
+            clip = build_longform(cfg)
+        except Exception as e:  # noqa: BLE001
+            log.exception("Long-form %s selhal", cfg.name)
+            notify.send(f"❌ {cfg.name}: long-form selhal: {e}"[:600])
+            continue
+        if clip:
+            _route_for_approval(clip, cfg)
+            _save(clip)
+            notify.send(f"🎬 {cfg.name}: long-form „{clip.title}“ ({clip.duration / 60:.1f} min) hotovo")
+
+
 def process_video(video_id: str, selector: str = "auto", force: bool = False) -> None:
     with session() as s:
         v = s.get(Video, video_id)
@@ -137,10 +230,11 @@ def process_video(video_id: str, selector: str = "auto", force: bool = False) ->
     try:
         if v.status == VideoStatus.DISCOVERED and not _step_transcribe(v, cfg, force):
             return
+        explainer = cfg.mode == "explainer"
         if v.status == VideoStatus.TRANSCRIBED:
-            _step_select(v, cfg, selector)
+            _step_scripts(v, cfg) if explainer else _step_select(v, cfg, selector)
         if v.status == VideoStatus.SELECTED:
-            _step_render(v, cfg)
+            _step_explainer_render(v, cfg) if explainer else _step_render(v, cfg)
     except Exception as e:  # noqa: BLE001 – chybu uložíme a zkusíme později
         log.exception("Zpracování %s selhalo", video_id)
         v.attempts += 1
@@ -211,10 +305,17 @@ def schedule_approved() -> int:
                 .order_by(Clip.created_at, Clip.score.desc())))
             if not clips:
                 continue
-            taken = [p.scheduled_at for p in s.exec(
-                select(Post).where(Post.client == cfg.name, Post.scheduled_at >= utcnow() - timedelta(days=1)))]
-            slots = next_slots(cfg.publish, taken, len(clips))
-            for c, at in zip(clips, slots):
+            recent = list(s.exec(select(Post, Clip).join(Clip, Post.clip_id == Clip.id).where(
+                Post.client == cfg.name, Post.scheduled_at >= utcnow() - timedelta(days=1))))
+            shorts = [c for c in clips if c.kind != ClipKind.LONGFORM]
+            longs = [c for c in clips if c.kind == ClipKind.LONGFORM]
+            taken_s = [p.scheduled_at for p, c in recent if c.kind != ClipKind.LONGFORM]
+            taken_l = [p.scheduled_at for p, c in recent if c.kind == ClipKind.LONGFORM]
+            long_cfg = cfg.publish.model_copy(update={
+                "slots": [cfg.explainer.longform.publish_time], "max_per_day": 1})
+            pairs = list(zip(shorts, next_slots(cfg.publish, taken_s, len(shorts)))) + \
+                list(zip(longs, next_slots(long_cfg, taken_l, len(longs))))
+            for c, at in pairs:
                 s.add(Post(clip_id=c.id, client=cfg.name, scheduled_at=at,
                            request_id=f"clip-{c.id}-{uuid.uuid4().hex[:8]}"))
                 c.status = ClipStatus.SCHEDULED
@@ -235,7 +336,7 @@ def publish_due() -> int:
         cfg = get_client(p.client)
         try:
             resp = upload_post.upload(Path(c.file_path), cfg.publish, c.title, c.description, c.hashtags,
-                                      p.request_id)
+                                      p.request_id, kind=c.kind)
             p.request_id = resp.get("request_id") or p.request_id
             p.response = json.dumps(resp, ensure_ascii=False)[:4000]
             p.status = PostStatus.UPLOADING

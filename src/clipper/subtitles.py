@@ -47,8 +47,34 @@ def group_lines(words: list[Word], max_words: int, max_chars: int) -> list[list[
     return lines
 
 
-def build_ass(words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle) -> str:
+def _wrap(text: str, max_chars: int) -> str:
+    lines, cur = [], ""
+    for word in text.split():
+        if cur and len(cur) + 1 + len(word) > max_chars:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    if cur:
+        lines.append(cur)
+    return "\\N".join(_escape(x) for x in lines)
+
+
+def title_event(text: str, start: float, end: float, style: SubtitleStyle,
+                width: int = W, height: int = H) -> str:
+    """Velký titulek (hook) nahoře na obrazovce, se zvýrazněným podkladem."""
+    size = int(style.size * 0.85)
+    max_chars = 18 if width < height else 40
+    box = _ass_color("#000000", 0x40)
+    return (f"Dialogue: 1,{_ts(start)},{_ts(end)},Default,,0,0,0,,"
+            f"{{\\an8\\pos({width // 2},{int(height * 0.09)})\\fs{size}\\bord{style.outline + 4}"
+            f"\\3c{box}\\fad(150,250)}}{_wrap(text.upper() if style.uppercase else text, max_chars)}")
+
+
+def build_ass(words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle,
+              width: int = W, height: int = H, extra_events: list[str] | None = None) -> str:
     """Vytvoří obsah .ass souboru; časy jsou relativní k začátku klipu."""
+    W, H = width, height  # noqa: N806 – lokální přepsání rozměrů plátna
     rel = [Word(w=w.w.upper() if style.uppercase else w.w,
                 s=max(0.0, w.s - clip_start), e=min(clip_end, w.e) - clip_start)
            for w in words if w.e > clip_start and w.s < clip_end]
@@ -88,9 +114,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 f"Dialogue: 0,{_ts(start)},{_ts(end)},Default,,0,0,0,,"
                 f"{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(parts)}"
             )
-    return header + "\n".join(events) + "\n"
+    return header + "\n".join(events + (extra_events or [])) + "\n"
 
 
-def write_ass(path: Path, words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle) -> Path:
-    path.write_text(build_ass(words, clip_start, clip_end, style), encoding="utf-8")
+def write_ass(path: Path, words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle,
+              **kwargs) -> Path:
+    path.write_text(build_ass(words, clip_start, clip_end, style, **kwargs), encoding="utf-8")
     return path

@@ -4,21 +4,13 @@ from __future__ import annotations
 
 import logging
 
-import anthropic
 from pydantic import BaseModel, Field
 
-from clipper.config import ClientConfig, get_settings
+from clipper import claude
+from clipper.config import ClientConfig
 from clipper.transcribe import Transcript
 
 log = logging.getLogger(__name__)
-
-
-# $ za milion tokenů (vstup, výstup) – jen pro odhad ceny v logu
-PRICES = {
-    "claude-opus-5-5": (4.0, 20.0),
-    "claude-sonnet-5-5": (2.0, 10.0),
-    "claude-haiku-5-5": (0.10, 0.50),
-}
 
 
 class ClipIdea(BaseModel):
@@ -62,7 +54,6 @@ def _format_transcript(t: Transcript) -> str:
 
 def select_with_claude(t: Transcript, client_cfg: ClientConfig, video_title: str,
                        peaks: list[tuple[float, float]], count: int) -> list[ClipIdea]:
-    s = get_settings()
     hints = ""
     if peaks:
         lst = ", ".join(f"{p:.0f}s (intensity {v:.2f})" for p, v in peaks)
@@ -77,32 +68,6 @@ def select_with_claude(t: Transcript, client_cfg: ClientConfig, video_title: str
         f"{hints}{extra}\n\n<transcript>\n{_format_transcript(t)}\n</transcript>"
     )
 
-    client = anthropic.Anthropic(max_retries=4)
-    try:
-        resp = client.messages.parse(
-            model=s.claude_model,
-            max_tokens=16000,
-            system=SYSTEM,
-            messages=[{"role": "user", "content": user}],
-            output_format=ClipPlan,
-            output_config={"effort": s.claude_effort},
-            # Při odmítnutí bezpečnostním filtrem API samo zkusí doporučený záložní model.
-            extra_headers={"anthropic-beta": "server-side-fallback-2026-07-01"},
-            extra_body={"fallbacks": "default"},
-        )
-    except anthropic.BadRequestError as e:
-        raise RuntimeError(f"Claude odmítl požadavek (400): {e.message}") from e
-    except anthropic.AuthenticationError as e:
-        raise RuntimeError("Neplatný nebo chybějící ANTHROPIC_API_KEY") from e
-
-    if resp.stop_reason == "refusal":
-        cat = resp.stop_details.category if resp.stop_details else None
-        raise RuntimeError(f"Claude odmítl vybrat klipy (kategorie: {cat})")
-    if resp.stop_reason == "max_tokens" or resp.parsed_output is None:
-        raise RuntimeError(f"Claude nevrátil platný výsledek (stop_reason={resp.stop_reason})")
-    u = resp.usage
-    price_in, price_out = PRICES.get(resp.model, (0.0, 0.0))
-    cost = (u.input_tokens * price_in + u.output_tokens * price_out) / 1e6
-    log.info("Claude navrhl %d klipů | model %s | vstup %d tok, výstup %d tok | ≈ %.3f $ (request %s)",
-             len(resp.parsed_output.clips), resp.model, u.input_tokens, u.output_tokens, cost, resp._request_id)
-    return resp.parsed_output.clips
+    plan = claude.parse(SYSTEM, user, ClipPlan, label="výběr klipů")
+    log.info("Claude navrhl %d klipů", len(plan.clips))
+    return plan.clips

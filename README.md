@@ -73,6 +73,34 @@ docker compose exec clipper clipper status
 - **Heatmapa** existuje jen u videí s dostatkem zhlédnutí. U čerstvých videí se vybírá jen z přepisu.
 - **Opakování po chybě:** video se zkusí znovu po 10 a 20 minutách. Po 3. neúspěchu má stav `failed` a přijde zpráva na Telegram. Upload je idempotentní (`Idempotency-Key`), takže se nic nepublikuje dvakrát.
 
+## Explainer režim: vlastní videa s AI hlasem (monetizovatelné)
+
+Místo stříhání cizích videí se z epizody vezme jen **myšlenka**. Claude k ní napíše **původní anglický scénář**, AI hlas ho namluví a pod něj se dají záběry z Pexels nebo gameplay. Jednou týdně se z nejlepších nápadů složí **dlouhé video 16:9** s kapitolami.
+
+```
+epizoda → přepis (Groq) → Claude: nápady + původní scénáře → kontrola originality
+        → hlas (OpenAI / ElevenLabs / Piper) → časování vět → záběry (Pexels / gameplay)
+        → 1080×1920 + karaoke titulky + titulek s hookem + hudba → schválení → publikace
+týdně:  nejlepší nápady → long-form scénář → 1920×1080 + kapitoly → YouTube
+```
+
+```bash
+uv sync --extra tts                                    # Piper = hlas zdarma (offline)
+uv run clipper explain "<URL epizody>" -c mychannel    # shorty z jedné epizody
+uv run clipper longform -c mychannel                   # týdenní dlouhé video (jinak automaticky ve workeru)
+```
+
+Konfigurace je v `config/clients/mychannel.yaml` (`mode: explainer`). Klíče: `OPENAI_API_KEY` (hlas), `PEXELS_API_KEY` (záběry, zdarma). Bez nich se použije Piper a gameplay z `assets/gameplay/`.
+
+**Pravidla, aby šel kanál monetizovat:**
+- Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.
+- Nepoužívá se audio ani video z podcastu a nenapodobuje se hlas hosta. Popisek uvádí zdroj nápadu („Idea inspired by…“) a AI hlas.
+- U AI obsahu se posílá označení `is_aigc` (TikTok) a `is_ai_generated` (Instagram).
+- Gameplay jen vlastní nahrávky nebo licencované. Hudba royalty-free (např. YouTube Audio Library) do `assets/music/`.
+- YouTube trestá masově vyráběný, šablonovitý obsah („inauthentic content“). Proto se střídají hlasy, nápady se neopakují (deduplikace) a slabé scénáře se zahazují. Ze začátku doporučuju `approval: telegram`.
+
+**Cena:** zhruba 0,07–0,08 $ za short (Claude ~0,30 $ na epizodu ÷ ~4 scénáře, OpenAI TTS ~0,01 $, Groq ~0,002 $). Long-form vyjde zhruba na 0,20 $.
+
 ## Testy
 
 ```bash

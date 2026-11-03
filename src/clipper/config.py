@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     telegram_chat_id: str | None = None
     dry_run: bool = False
 
+    # Explainer režim: hlas a záběry
+    openai_api_key: str | None = None
+    openai_tts_model: str = "gpt-4o-mini-tts"
+    elevenlabs_api_key: str | None = None
+    elevenlabs_model: str = "eleven_multilingual_v2"
+    pexels_api_key: str | None = None
+
     @property
     def db_path(self) -> Path:
         return self.data_dir / "clipper.db"
@@ -80,8 +87,38 @@ class PublishConfig(BaseModel):
     youtube_privacy: Literal["public", "unlisted", "private"] = "public"
 
 
+class LongformConfig(BaseModel):
+    enabled: bool = False
+    weekday: int = 6  # 0 = pondělí … 6 = neděle (den, kdy se kompilace sestaví)
+    ideas: int = 6  # kolik nápadů z týdne spojit do jednoho videa
+    publish_time: str = "17:00"  # čas publikace (v publish.timezone)
+
+
+class ExplainerConfig(BaseModel):
+    """Vlastní videa: nápad z podcastu → původní scénář → AI hlas → záběry na pozadí."""
+
+    language: str = "English"
+    niche: str = ""  # např. "business, startups, money" – pomáhá výběru nápadů
+    shorts_per_episode: int = 4
+    min_score: int = 65
+    tts_provider: Literal["openai", "elevenlabs", "piper"] = "openai"
+    voices: list[str] = Field(default_factory=list)  # prázdné = výchozí hlasy poskytovatele
+    voice_instructions: str = (
+        "Confident, energetic storyteller. Natural pace, clear emphasis on key words, "
+        "no exaggerated hype.")
+    background: Literal["pexels", "gameplay", "mix"] = "mix"
+    gameplay_dir: Path = Path("assets/gameplay")
+    gameplay_ratio: float = 0.3  # v režimu mix: podíl segmentů s gameplayem
+    music_dir: Path | None = Path("assets/music")
+    music_volume: float = 0.12
+    cta: str = "Follow for more ideas like this."
+    longform: LongformConfig = Field(default_factory=LongformConfig)
+
+
 class ClientConfig(BaseModel):
     name: str
+    mode: Literal["clips", "explainer"] = "clips"
+    explainer: ExplainerConfig = Field(default_factory=ExplainerConfig)
     clips_per_video: int = 3
     min_duration: float = 25
     max_duration: float = 60

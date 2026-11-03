@@ -1,0 +1,70 @@
+"""Výroba jednoho videa ze scénáře: hlas → časování → záběry → titulky → render."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+from clipper.config import ClientConfig, SubtitleStyle
+from clipper.download import probe
+from clipper.explainer.broll import BrollPicker, Shot
+from clipper.explainer.compose import compose, pick_music
+from clipper.explainer.timing import align_lines, narration_words
+from clipper.explainer.tts import synthesize, voices_for
+from clipper.subtitles import title_event, write_ass
+
+log = logging.getLogger(__name__)
+
+MAX_SHOT = 4.5  # delší věta se rozdělí na více záběrů → dynamičtější obraz
+
+
+@dataclass
+class Produced:
+    file: Path
+    duration: float
+    voice: str
+    credits: list[str]
+    line_times: list[tuple[float, float]]
+
+
+def _plan_shots(picker: BrollPicker, broll: list[list[str]],
+                times: list[tuple[float, float]]) -> list[tuple[Shot, float, float]]:
+    out = []
+    for kws, (start, end) in zip(broll, times):
+        span = end - start
+        n = max(1, round(span / MAX_SHOT))
+        step = span / n
+        for k in range(n):
+            s, e = start + k * step, start + (k + 1) * step
+            rotated = kws[k % len(kws):] + kws[:k % len(kws)] if kws else []
+            out.append((picker.shot(rotated, e - s), s, e))
+    return out
+
+
+def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Path, *,
+            landscape: bool = False, title: str | None = None, seed: int = 0) -> Produced:
+    """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka)."""
+    ex = cfg.explainer
+    out.parent.mkdir(parents=True, exist_ok=True)
+    width, height = (1920, 1080) if landscape else (1080, 1920)
+
+    voice_name = voices_for(ex.tts_provider, ex.voices)[seed % len(voices_for(ex.tts_provider, ex.voices))]
+    voice = synthesize(" ".join(lines), ex.tts_provider, voice_name, ex.voice_instructions,
+                       out.with_suffix(".voice.mp3"))
+    total = probe(voice)["duration"]
+    words = narration_words(voice)
+    times = align_lines(lines, words, total)
+
+    picker = BrollPicker(ex, "landscape" if landscape else "portrait", seed=seed)
+    shots = _plan_shots(picker, broll, times)
+
+    style = cfg.subtitles
+    if landscape:
+        style = SubtitleStyle(**{**style.model_dump(), "size": 62, "position_y": 0.86,
+                                 "max_words": 6, "max_chars": 42, "uppercase": False})
+    extra = [title_event(title, 0.0, min(2.8, times[0][1] + 0.5), style, width, height)] if title else []
+    ass = write_ass(out.with_suffix(".ass"), words, 0.0, total, style,
+                    width=width, height=height, extra_events=extra)
+    compose(shots, voice, ass, out, width, height, pick_music(ex.music_dir, seed), ex.music_volume)
+    return Produced(out, total, voice_name, picker.credits, times)

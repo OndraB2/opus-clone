@@ -56,10 +56,18 @@ class Video(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class ClipKind(StrEnum):
+    CUT = "cut"  # výstřižek z videa (režim clips)
+    SHORT = "short"  # vlastní short s AI hlasem (režim explainer)
+    LONGFORM = "longform"  # týdenní kompilace na šířku
+
+
 class Clip(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     video_id: str = Field(foreign_key="video.id", index=True)
     idx: int
+    kind: ClipKind = Field(default=ClipKind.CUT, index=True)
+    payload_json: str = "{}"  # scénář apod. (explainer)
     start: float
     end: float
     score: int = 0
@@ -79,6 +87,10 @@ class Clip(SQLModel, table=True):
     @property
     def duration(self) -> float:
         return self.end - self.start
+
+    @property
+    def payload(self) -> dict:
+        return json.loads(self.payload_json or "{}")
 
 
 class Post(SQLModel, table=True):
@@ -110,7 +122,24 @@ def engine():
         s.data_dir.mkdir(parents=True, exist_ok=True)
         _engine = create_engine(f"sqlite:///{s.db_path}", connect_args={"timeout": 30})
         SQLModel.metadata.create_all(_engine)
+        _migrate(_engine)
     return _engine
+
+
+# Sloupce přidané po prvním vydání: create_all je do existující tabulky nepřidá.
+_MIGRATIONS = {
+    # SQLAlchemy ukládá do sloupce jméno enumu (CUT), ne hodnotu
+    "clip": {"kind": "VARCHAR NOT NULL DEFAULT 'CUT'", "payload_json": "VARCHAR NOT NULL DEFAULT '{}'"},
+}
+
+
+def _migrate(eng) -> None:
+    with eng.begin() as conn:
+        for table, cols in _MIGRATIONS.items():
+            have = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            for col, ddl in cols.items():
+                if col not in have:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
 
 def session() -> Session:
@@ -130,6 +159,6 @@ def kv_set(key: str, value: str) -> None:
 
 
 __all__ = [
-    "Clip", "ClipStatus", "KV", "Post", "PostStatus", "Session", "Video", "VideoStatus",
+    "Clip", "ClipKind", "ClipStatus", "KV", "Post", "PostStatus", "Session", "Video", "VideoStatus",
     "engine", "kv_get", "kv_set", "select", "session", "utcnow",
 ]
