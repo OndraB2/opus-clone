@@ -19,6 +19,16 @@ class Word(BaseModel):
     e: float
 
 
+def monotonic(words: list[Word], gap: float = 0.01) -> list[Word]:
+    """Srovná časy slov: Whisper (hlavně přes Groq) občas vrátí začátek slova dřív, než začalo
+    předchozí. Pořadí slov zůstává, jen se posunou začátky tak, aby rostly."""
+    out: list[Word] = []
+    for w in words:
+        s = w.s if not out else max(w.s, out[-1].s + gap)
+        out.append(Word(w=w.w, s=s, e=max(w.e, s + 0.05)))
+    return out
+
+
 class Segment(BaseModel):
     text: str
     s: float

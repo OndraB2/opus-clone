@@ -12,7 +12,7 @@ import httpx
 
 from clipper.config import get_settings
 from clipper.download import probe
-from clipper.transcribe import Segment, Transcript, Word
+from clipper.transcribe import Segment, Transcript, Word, monotonic
 
 log = logging.getLogger(__name__)
 
@@ -77,4 +77,4 @@ def transcribe_groq(audio: Path) -> Transcript:
                 if lo <= ss < hi:
                     segments.append(Segment(text=sg["text"].strip(), s=ss, e=float(sg["end"]) + start))
             start += CHUNK
-    return Transcript(language=language, words=[w for w in words if w.w], segments=segments)
+    return Transcript(language=language, words=monotonic([w for w in words if w.w]), segments=segments)

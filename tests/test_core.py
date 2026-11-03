@@ -100,3 +100,36 @@ def test_upload_fields():
     assert d["tiktok_title"] == ["Titulek #a #b"]
     assert d["tags[]"] == ["a", "b"]
     assert "instagram_title" not in d
+
+
+def _events(ass: str):
+    import re
+
+    def t(x):
+        h, m, s = x.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(s)
+    return sorted((t(a), t(b)) for a, b in re.findall(r"Dialogue: 0,([^,]+),([^,]+),", ass))
+
+
+def test_subtitles_never_overlap_with_unordered_whisper_times():
+    # Groq občas vrátí začátek slova dřív, než začalo předchozí ("a" 3.85 po "dolarů" 3.87)
+    ws = [Word(w="zaplatil", s=3.0, e=3.5), Word(w="bys", s=3.5, e=3.7), Word(w="dolarů", s=3.87, e=4.3),
+          Word(w="a", s=3.85, e=5.5), Word(w="zase", s=5.5, e=5.7), Word(w="tě", s=5.6, e=5.8),
+          Word(w="vygeneruje", s=5.55, e=6.4)]
+    ev = _events(build_ass(ws, 0.0, 7.0, SubtitleStyle(max_words=2)))
+    assert ev and all(b[0] >= a[1] - 1e-9 for a, b in zip(ev, ev[1:]))
+
+
+def test_subtitle_lines_fit_screen_width():
+    import re
+
+    from clipper.subtitles import SIDE_MARGIN, W, line_width
+    style = SubtitleStyle(uppercase=True)
+    ws = words_from("Já teď jsem třeba to nakrmil. Dal jsem tomu všechny naše bordové prezentace "
+                    "za poslední dva roky a nejneuvěřitelnějšími výsledky")
+    ass = build_ass(ws, 0.0, 30.0, style)
+    for text in re.findall(r"Dialogue: 0,[^,]+,[^,]+,Default,,0,0,0,,(.*)", ass):
+        plain = re.sub(r"\{[^}]*\}", "", text)
+        scale = re.search(r"\\pos\(\d+,\d+\)\\fscx(\d+)", text)
+        k = int(scale.group(1)) / 100 if scale else 1.0
+        assert line_width(plain.split(), style) * k <= W - 2 * SIDE_MARGIN + 2, plain
