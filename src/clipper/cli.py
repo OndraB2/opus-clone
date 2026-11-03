@@ -13,6 +13,7 @@ load_dotenv()  # ANTHROPIC_API_KEY apod. z .env i pro SDK, které čte os.enviro
 from clipper import pipeline  # noqa: E402
 from clipper.config import get_client, get_settings  # noqa: E402
 from clipper.db import Clip, ClipStatus, Post, Video, VideoStatus, select, session  # noqa: E402
+from clipper.download import video_dir  # noqa: E402
 from clipper.ingest import add_video  # noqa: E402
 
 app = typer.Typer(help="Automatické klipy z dlouhých videí", no_args_is_help=True)
@@ -130,6 +131,14 @@ def retry(video_id: str, from_step: str = typer.Option(
         if v is None:
             raise typer.BadParameter(f"Video {video_id} neexistuje")
         v.attempts, v.error = 0, ""
+        if from_step in ("transcribe", "select"):
+            # Nový výběr: staré nepublikované klipy a jejich naplánované posty pryč.
+            for c in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status != ClipStatus.PUBLISHED)):
+                for p in s.exec(select(Post).where(Post.clip_id == c.id)):
+                    s.delete(p)
+                s.delete(c)
+        if from_step == "transcribe":
+            (video_dir(v.id) / "transcript.json").unlink(missing_ok=True)
         if from_step == "transcribe" or (from_step == "auto" and v.status in (VideoStatus.FAILED, VideoStatus.SKIPPED)):
             v.status = VideoStatus.DISCOVERED
         elif from_step == "select":

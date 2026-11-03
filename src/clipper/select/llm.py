@@ -13,6 +13,14 @@ from clipper.transcribe import Transcript
 log = logging.getLogger(__name__)
 
 
+# $ za milion tokenů (vstup, výstup) – jen pro odhad ceny v logu
+PRICES = {
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+}
+
+
 class ClipIdea(BaseModel):
     start: float = Field(description="Začátek klipu v sekundách původního videa")
     end: float = Field(description="Konec klipu v sekundách původního videa")
@@ -92,5 +100,9 @@ def select_with_claude(t: Transcript, client_cfg: ClientConfig, video_title: str
         raise RuntimeError(f"Claude odmítl vybrat klipy (kategorie: {cat})")
     if resp.stop_reason == "max_tokens" or resp.parsed_output is None:
         raise RuntimeError(f"Claude nevrátil platný výsledek (stop_reason={resp.stop_reason})")
-    log.info("Claude navrhl %d klipů (request %s)", len(resp.parsed_output.clips), resp._request_id)
+    u = resp.usage
+    price_in, price_out = PRICES.get(resp.model, (0.0, 0.0))
+    cost = (u.input_tokens * price_in + u.output_tokens * price_out) / 1e6
+    log.info("Claude navrhl %d klipů | model %s | vstup %d tok, výstup %d tok | ≈ %.3f $ (request %s)",
+             len(resp.parsed_output.clips), resp.model, u.input_tokens, u.output_tokens, cost, resp._request_id)
     return resp.parsed_output.clips

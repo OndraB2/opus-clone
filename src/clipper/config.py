@@ -12,7 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # env_ignore_empty: prázdné "KLIC=" v .env = nenastaveno (jinak by z YTDLP_COOKIES= byla cesta ".")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     data_dir: Path = Path("data")
     clients_dir: Path = Path("config/clients")
