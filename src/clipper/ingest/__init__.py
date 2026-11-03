@@ -26,9 +26,9 @@ def video_id_for(source: str) -> str:
 
 
 def add_video(client: str, source: str, title: str = "",
-              status: VideoStatus = VideoStatus.DISCOVERED) -> tuple[Video, bool]:
+              status: VideoStatus = VideoStatus.DISCOVERED, vid: str | None = None) -> tuple[Video, bool]:
     """Přidá video do fronty. Vrací (video, nově_přidáno)."""
-    vid = video_id_for(source)
+    vid = vid or video_id_for(source)
     if Path(source).exists():
         source = str(Path(source).resolve())
     with session() as s:

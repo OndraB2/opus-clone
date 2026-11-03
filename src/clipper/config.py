@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str | None = None
     elevenlabs_model: str = "eleven_multilingual_v2"
     pexels_api_key: str | None = None
+    podcastindex_key: str | None = None
+    podcastindex_secret: str | None = None
 
     @property
     def db_path(self) -> Path:
@@ -68,8 +70,24 @@ class SubtitleStyle(BaseModel):
     max_chars: int = 20
 
 
+class DiscoverConfig(BaseModel):
+    """Automatické hledání epizod v žebříčcích podcastů (jen pro mode: explainer)."""
+
+    enabled: bool = False
+    provider: Literal["apple_charts", "podcastindex"] = "apple_charts"
+    country: str = "us"
+    categories: list[str] = Field(default_factory=lambda: ["Business", "Technology"])
+    top_n: int = 30  # kolik podcastů z žebříčku každé kategorie
+    episodes_per_day: int = 3  # rozpočet: kolik epizod denně zpracovat
+    max_age_days: int = 4  # jen čerstvé epizody
+    max_candidates: int = 80  # kolik epizod poslat Claude k ohodnocení
+    min_score: int = 60
+    blocklist: list[str] = Field(default_factory=list)  # části názvů podcastů, které nechceš
+
+
 class Sources(BaseModel):
     youtube_channels: list[str] = Field(default_factory=list)  # channel_id (UC…)
+    discover: DiscoverConfig = Field(default_factory=DiscoverConfig)
     folder: Path | None = None
     backfill: bool = False  # při prvním načtení kanálu zpracovat i starší videa
     min_source_duration: int = 240  # kratší videa (Shorts) přeskočit

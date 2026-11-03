@@ -92,6 +92,19 @@ uv run clipper longform -c mychannel                   # týdenní dlouhé video
 
 Konfigurace je v `config/clients/mychannel.yaml` (`mode: explainer`). Klíče: `OPENAI_API_KEY` (hlas), `PEXELS_API_KEY` (záběry, zdarma). Bez nich se použije Piper a gameplay z `assets/gameplay/`.
 
+**Automatické hledání zdrojů (`sources.discover`):** zdroje nemusíš vybírat ručně. Worker každých 6 hodin:
+1. načte top podcasty v kategoriích (žebříčky Apple Podcasts, nebo trending z Podcast Index),
+2. z jejich RSS vezme epizody z posledních dní (bez trailerů a krátkých dílů),
+3. Claude podle názvu a popisu vybere ty s nejsilnějšími nápady pro tvou niku (~0,06 $ za běh),
+4. přidá jich do fronty jen tolik, kolik dovolí `episodes_per_day`.
+
+Audio se stahuje přímo z RSS podcastu, takže na serveru nevadí blokování YouTube.
+
+```bash
+uv run clipper discover -c mychannel --dry   # ukáže, co by vybral, nic nepřidá
+uv run clipper discover -c mychannel         # přidá do fronty (v rámci denního limitu)
+```
+
 **Pravidla, aby šel kanál monetizovat:**
 - Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.
 - Nepoužívá se audio ani video z podcastu a nenapodobuje se hlas hosta. Popisek uvádí zdroj nápadu („Idea inspired by…“) a AI hlas.

@@ -9,6 +9,7 @@ services:
       - ./data:/app/data            # DB, přepisy, hotové klipy
       - ./config:/app/config:ro     # konfigurace klientů
       - ./inbox:/app/inbox          # složky s videi od klientů
+      - ./assets:/app/assets:ro     # hudba (assets/music) a vlastní gameplay (assets/gameplay)
       # - ./cookies.txt:/app/cookies.txt:ro   # YTDLP_COOKIES=/app/cookies.txt
     logging:
       driver: json-file

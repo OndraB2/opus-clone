@@ -2,7 +2,18 @@
 mode: explainer
 
 sources:
-  youtube_channels: []      # channel_id podcastů, ze kterých se berou nápady (UC…)
+  # Automatické hledání: top podcasty v kategoriích → nové epizody → Claude vybere nejlepší
+  discover:
+    enabled: true
+    provider: apple_charts  # apple_charts (bez klíče) | podcastindex (PODCASTINDEX_KEY/SECRET)
+    country: us
+    categories: [Entrepreneurship, Investing, Technology]
+    top_n: 30               # podcastů z každé kategorie
+    episodes_per_day: 1     # 1 epizoda × 4 shorty = 4 shorty/den = počet slotů (~0,45 $/den)
+    max_age_days: 4
+    min_score: 60
+    blocklist: []           # např. ["The Daily", "Ramsey"]
+  youtube_channels: []      # volitelně i ručně vybrané kanály (UC…)
   backfill: false
   min_source_duration: 900  # jen celé epizody (15+ min)
 
@@ -40,5 +51,5 @@ publish:
   profile: "mychannel"
   platforms: [youtube, tiktok, instagram]
   timezone: America/New_York   # globální/US publikum
-  slots: ["08:00", "13:00", "19:00"]
-  max_per_day: 3
+  slots: ["08:00", "12:00", "16:00", "20:00"]
+  max_per_day: 4               # = shorts_per_episode × episodes_per_day, ať se fronta nehromadí

@@ -60,6 +60,20 @@ def explain(source: str = typer.Argument(..., help="URL nebo soubor epizody (ang
 
 
 @app.command()
+def discover(client: str = typer.Option(..., "--client", "-c"),
+             dry: bool = typer.Option(False, "--dry", help="Jen ukázat výběr, nic nepřidávat")):
+    """Najde nové epizody v žebříčcích podcastů a nejlepší přidá do fronty (podle denního limitu)."""
+    from clipper.ingest.discover import discover as run
+
+    picks = run(get_client(client), dry_run=dry)
+    if not picks:
+        typer.echo("Nic nového (nebo vyčerpaný denní limit).")
+    for e, p in picks:
+        mins = f"{e.duration // 60} min" if e.duration else "? min"
+        typer.echo(f"[{p.score:>3}] {e.podcast} — {e.title} ({mins}, {e.published:%Y-%m-%d})\n      {p.reason}")
+
+
+@app.command()
 def longform(client: str = typer.Option(..., "--client", "-c"),
              force: bool = typer.Option(False, help="Sestavit znovu, i když tento týden už existuje")):
     """Sestaví týdenní dlouhé video z nejlepších nápadů kanálu."""
@@ -116,6 +130,7 @@ def worker():
     sched.add_job(safe(pipeline.publish_due), "interval", minutes=1)
     sched.add_job(safe(pipeline.check_uploads), "interval", minutes=2)
     sched.add_job(safe(pipeline.maybe_build_longforms), "interval", hours=1, next_run_time=_now())
+    sched.add_job(safe(pipeline.discover_sources), "interval", hours=6, next_run_time=_now())
     notify.send("🤖 clipper worker spuštěn")
     sched.start()
 

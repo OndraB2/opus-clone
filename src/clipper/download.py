@@ -80,13 +80,32 @@ def probe(path: Path) -> dict:
     }
 
 
-def extract_audio(source: str, out_dir: Path) -> Path:
-    """Audio pro přepis: 16 kHz mono MP3 32 kb/s (~14 MB/hod, vejde se do API limitů)."""
+def _download_direct(url: str, out_dir: Path) -> str:
+    """Přímé stažení souboru (audio z RSS podcastu), bez yt-dlp."""
+    import httpx
+
+    path = out_dir / "audio_src.bin"
+    with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(300, connect=30),
+                      headers={"User-Agent": "clipper/0.1"}) as r:
+        r.raise_for_status()
+        with path.open("wb") as f:
+            for chunk in r.iter_bytes(1 << 16):
+                f.write(chunk)
+    return str(path)
+
+
+def extract_audio(source: str, out_dir: Path, direct: bool = False) -> Path:
+    """Audio pro přepis: 16 kHz mono MP3 32 kb/s (~14 MB/hod, vejde se do API limitů).
+
+    direct=True: source je přímý odkaz na audio (epizoda podcastu z RSS).
+    """
     target = out_dir / "audio.mp3"
     if target.exists():
         return target
     if is_local(source):
         src = source
+    elif direct:
+        src = _download_direct(source, out_dir)
     else:
         tmpl = str(out_dir / "audio_src.%(ext)s")
         with yt_dlp.YoutubeDL({**_base_opts(), "format": "bestaudio/best", "outtmpl": tmpl}) as ydl:

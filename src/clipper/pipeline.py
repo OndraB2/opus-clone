@@ -38,6 +38,25 @@ def poll_sources() -> int:
     return new
 
 
+def discover_sources() -> int:
+    """Automatické hledání epizod v žebříčcích podcastů (kanály s sources.discover.enabled)."""
+    from clipper.ingest.discover import discover
+
+    added = 0
+    for cfg in load_clients().values():
+        if not cfg.sources.discover.enabled:
+            continue
+        if cfg.mode != "explainer":
+            log.warning("%s: discover funguje jen v mode: explainer (podcasty jsou jen audio)", cfg.name)
+            continue
+        try:
+            added += len(discover(cfg))
+        except Exception as e:  # noqa: BLE001
+            log.exception("Objevování %s selhalo", cfg.name)
+            notify.send(f"⚠️ {cfg.name}: hledání epizod selhalo: {e}"[:600])
+    return added
+
+
 # ---------------------------------------------------------------- video → klipy
 
 def _save(obj) -> None:
@@ -48,7 +67,11 @@ def _save(obj) -> None:
 
 def _step_transcribe(v: Video, cfg: ClientConfig, force: bool) -> bool:
     d = video_dir(v.id)
-    if is_local(v.source):
+    podcast = v.id.startswith("pod:")  # epizoda z RSS: přímý odkaz na audio, bez yt-dlp
+    if podcast:
+        audio = extract_audio(v.source, d, direct=True)
+        v.duration = probe(audio)["duration"]
+    elif is_local(v.source):
         meta = probe(Path(v.source))
         v.duration = meta["duration"]
         v.title = v.title or Path(v.source).stem
