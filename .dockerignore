@@ -1,0 +1,6 @@
+.venv
+data
+inbox
+.env
+.git
+**/__pycache__

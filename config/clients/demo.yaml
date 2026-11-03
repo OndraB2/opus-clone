@@ -1,0 +1,33 @@
+# Konfigurace klienta. Název souboru = název klienta (lze přepsat polem name).
+clips_per_video: 3
+min_duration: 25        # s
+max_duration: 60        # s
+instructions: ""        # např. "Publikum: podnikatelé. Vyhýbej se politice."
+
+sources:
+  youtube_channels: []  # channel_id ve tvaru UC…, např. ["UCxxxxxxxxxxxxxxxxxxxxxx"]
+  folder: null          # např. inbox/demo – sem klient nahrává soubory
+  backfill: false       # true = zpracovat i videa, která už v RSS jsou
+  min_source_duration: 240
+
+subtitles:
+  font: "DejaVu Sans"
+  size: 84
+  color: "#FFFFFF"
+  highlight: "#FFD400"
+  uppercase: true
+  position_y: 0.70
+  max_words: 3
+
+logo: null              # cesta k PNG s průhledností
+
+approval: auto          # auto | telegram (klip se pošle na Telegram k ✅/❌)
+
+publish:
+  enabled: false        # zapnout až po napojení účtů v Upload-Post
+  profile: "demo"       # název profilu (user) v Upload-Post
+  platforms: [youtube, tiktok, instagram]
+  timezone: Europe/Prague
+  slots: ["10:00", "18:00"]
+  max_per_day: 2
+  youtube_privacy: public

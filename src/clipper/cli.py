@@ -1,0 +1,162 @@
+"""Příkazová řádka: clipper add | process | worker | status | approve | reject | retry | poll."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+import typer
+from dotenv import load_dotenv
+
+load_dotenv()  # ANTHROPIC_API_KEY apod. z .env i pro SDK, které čte os.environ
+
+from clipper import pipeline  # noqa: E402
+from clipper.config import get_client, get_settings  # noqa: E402
+from clipper.db import Clip, ClipStatus, Post, Video, VideoStatus, select, session  # noqa: E402
+from clipper.ingest import add_video  # noqa: E402
+
+app = typer.Typer(help="Automatické klipy z dlouhých videí", no_args_is_help=True)
+
+
+@app.callback()
+def _setup(verbose: bool = typer.Option(False, "-v", "--verbose"),
+           dry_run: bool = typer.Option(False, "--dry-run", help="Nepublikovat, jen logovat")):
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "httpcore", "apscheduler", "faster_whisper"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    if dry_run:
+        os.environ["DRY_RUN"] = "true"
+        get_settings.cache_clear()
+
+
+@app.command()
+def add(source: str = typer.Argument(..., help="YouTube URL nebo cesta k souboru"),
+        client: str = typer.Option(..., "--client", "-c"),
+        now: bool = typer.Option(True, help="Hned zpracovat (jinak jen do fronty)"),
+        selector: str = typer.Option("auto", help="auto | llm | heuristic"),
+        force: bool = typer.Option(False, help="Ignorovat min. délku zdroje")):
+    """Přidá video do fronty a (výchozí) ho rovnou zpracuje až po hotové klipy."""
+    get_client(client)  # ověří konfiguraci
+    v, added = add_video(client, source)
+    typer.echo(f"{'Přidáno' if added else 'Už existuje'}: {v.id} [{v.status}]")
+    if now:
+        pipeline.process_video(v.id, selector, force)
+        _print_clips(v.id)
+
+
+@app.command()
+def process(selector: str = typer.Option("auto")):
+    """Jednorázově zpracuje frontu, naplánuje a odešle splatné příspěvky."""
+    n = pipeline.process_queue(selector)
+    typer.echo(f"Zpracováno videí: {n}")
+    typer.echo(f"Naplánováno klipů: {pipeline.schedule_approved()}")
+    typer.echo(f"Odesláno: {pipeline.publish_due()}")
+    pipeline.check_uploads()
+
+
+@app.command()
+def poll():
+    """Jednorázově zkontroluje RSS kanály a složky klientů."""
+    typer.echo(f"Nových videí: {pipeline.poll_sources()}")
+
+
+@app.command()
+def worker():
+    """Dlouho běžící proces pro server: vše automaticky podle časovačů."""
+    from apscheduler.schedulers.blocking import BlockingScheduler
+
+    from clipper import notify
+
+    def safe(fn):
+        def run():
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                logging.getLogger("worker").exception("Úloha %s selhala", fn.__name__)
+        run.__name__ = run.__qualname__ = fn.__name__
+        return run
+
+    sched = BlockingScheduler(job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 300})
+    sched.add_job(safe(pipeline.poll_sources), "interval", minutes=15, next_run_time=_now())
+    sched.add_job(safe(pipeline.process_queue), "interval", minutes=2, next_run_time=_now())
+    sched.add_job(safe(pipeline.handle_telegram_decisions), "interval", seconds=30)
+    sched.add_job(safe(pipeline.schedule_approved), "interval", minutes=1)
+    sched.add_job(safe(pipeline.publish_due), "interval", minutes=1)
+    sched.add_job(safe(pipeline.check_uploads), "interval", minutes=2)
+    notify.send("🤖 clipper worker spuštěn")
+    sched.start()
+
+
+def _now():
+    from datetime import datetime
+    return datetime.now()
+
+
+@app.command()
+def status(limit: int = 20):
+    """Přehled posledních videí, klipů a naplánovaných příspěvků."""
+    with session() as s:
+        videos = list(s.exec(select(Video).order_by(Video.created_at.desc()).limit(limit)))
+        for v in videos:
+            err = f"  ⚠ {v.error[:80]}" if v.error else ""
+            typer.echo(f"{v.status:<12} {v.client:<12} {v.id:<22} {v.title[:50]}{err}")
+            for c in s.exec(select(Clip).where(Clip.video_id == v.id).order_by(Clip.idx)):
+                post = s.exec(select(Post).where(Post.clip_id == c.id)).first()
+                when = f" → {post.scheduled_at:%Y-%m-%d %H:%M} UTC [{post.status}]" if post else ""
+                typer.echo(f"    #{c.id:<4} {c.status:<18} {c.start:7.1f}–{c.end:7.1f}s  {c.title[:50]}{when}")
+
+
+@app.command()
+def approve(clip_id: int):
+    """Ručně schválí klip k publikaci."""
+    c = pipeline.set_decision(clip_id, True)
+    typer.echo(f"Klip #{c.id}: {c.status}")
+
+
+@app.command()
+def reject(clip_id: int):
+    """Zahodí klip."""
+    c = pipeline.set_decision(clip_id, False)
+    typer.echo(f"Klip #{c.id}: {c.status}")
+
+
+@app.command()
+def retry(video_id: str, from_step: str = typer.Option(
+        "auto", help="auto | transcribe | select | render – od kterého kroku znovu")):
+    """Znovu zpracuje video (po chybě nebo pro nový výběr klipů)."""
+    with session() as s:
+        v = s.get(Video, video_id)
+        if v is None:
+            raise typer.BadParameter(f"Video {video_id} neexistuje")
+        v.attempts, v.error = 0, ""
+        if from_step == "transcribe" or (from_step == "auto" and v.status in (VideoStatus.FAILED, VideoStatus.SKIPPED)):
+            v.status = VideoStatus.DISCOVERED
+        elif from_step == "select":
+            v.status = VideoStatus.TRANSCRIBED
+        elif from_step == "render":
+            v.status = VideoStatus.SELECTED
+            for c in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status != ClipStatus.PUBLISHED)):
+                c.status = ClipStatus.PLANNED
+                s.add(c)
+        s.add(v)
+        s.commit()
+    pipeline.process_video(video_id, force=True)
+    _print_clips(video_id)
+
+
+def _print_clips(video_id: str) -> None:
+    with session() as s:
+        v = s.get(Video, video_id)
+        typer.echo(f"\n{v.title} [{v.status}] jazyk={v.language or '?'}")
+        if v.error:
+            typer.echo(f"  ⚠ {v.error}")
+        for c in s.exec(select(Clip).where(Clip.video_id == video_id).order_by(Clip.idx)):
+            typer.echo(f"  #{c.id} {c.start:.1f}–{c.end:.1f}s ({c.duration:.0f}s) skóre {c.score} [{c.status}]")
+            typer.echo(f"     {c.title}")
+            if c.file_path:
+                typer.echo(f"     {c.file_path}")
+
+
+if __name__ == "__main__":
+    app()

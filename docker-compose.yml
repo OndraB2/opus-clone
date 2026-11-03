@@ -1,0 +1,15 @@
+services:
+  clipper:
+    build: .
+    restart: always
+    env_file: .env
+    environment:
+      TZ: Europe/Prague
+    volumes:
+      - ./data:/app/data            # DB, přepisy, hotové klipy
+      - ./config:/app/config:ro     # konfigurace klientů
+      - ./inbox:/app/inbox          # složky s videi od klientů
+      # - ./cookies.txt:/app/cookies.txt:ro   # YTDLP_COOKIES=/app/cookies.txt
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
