@@ -143,6 +143,20 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
 
 **Cena:** zhruba 0,07–0,08 $ za short (Claude ~0,30 $ na epizodu ÷ ~4 scénáře, OpenAI TTS ~0,01 $, Groq ~0,002 $). Long-form vyjde zhruba na 0,20 $.
 
+## Náklady a příjmy
+
+Každé placené volání (Claude, hlas OpenAI/ElevenLabs, Groq) se zapisuje do databáze s kanálem a zdrojem. Fixní náklady a rozpočet jsou v `config/costs.yaml` (částky v Kč, přepočet kurzem `usd_czk`).
+
+```bash
+clipper costs                         # tento měsíc po kanálech: Claude, hlas, Groq, fixní, za video, zisk
+clipper costs --month 2026-11
+clipper income 350 -c mychannel --note "YouTube listopad"   # příjem (CZK, nebo --currency USD)
+```
+
+- **Každou neděli po 20:00** přijde na Telegram souhrn: týden, měsíc zatím a odhad za celý měsíc.
+- **Po překročení `budget_monthly_czk`** přijde varování. S `pause_on_budget: true` se navíc zastaví výroba nových videí, publikace schválených běží dál.
+- **Ceny jsou odhad z ceníků.** Jednou měsíčně je porovnej s fakturami (console.anthropic.com, platform.openai.com, console.groq.com).
+
 ## Testy
 
 ```bash

@@ -125,4 +125,11 @@ def synthesize(text: str, provider: str, voice: str, instructions: str, out: Pat
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
                             "-c:a", "libmp3lame", "-b:a", "160k", str(out)], check=True)
     log.info("TTS %s/%s: %d znaků → %s", provider, voice, len(text), out.name)
+    if provider in ("openai", "elevenlabs"):
+        from clipper import costs
+        from clipper.download import probe
+        minutes = probe(out)["duration"] / 60
+        costs.record(f"{provider}_tts" if provider == "openai" else "elevenlabs",
+                     costs.tts_cost(provider, len(text), minutes), round(minutes, 2), "min",
+                     note=f"{voice}, {len(text)} znaků")
     return out

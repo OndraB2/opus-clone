@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 
+from clipper import costs
 from clipper.config import get_settings
 from clipper.download import probe
 from clipper.transcribe import Segment, Transcript, Word, monotonic
@@ -65,6 +66,8 @@ def transcribe_groq(audio: Path) -> Transcript:
             )
             log.info("Groq přepis %.0f–%.0f s / %.0f s", start, start + CHUNK, total)
             data = _request(part, s.groq_api_key, s.groq_model)
+            secs = min(CHUNK + OVERLAP, total - start)
+            costs.record("groq", costs.groq_cost(s.groq_model, secs), round(secs, 1), "s", note=s.groq_model)
             language = language or data.get("language", "")
             # Z každé části bereme jen slova začínající v jejím "vlastním" okně.
             lo, hi = start, start + CHUNK

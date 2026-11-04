@@ -101,6 +101,35 @@ def wiki(client: str = typer.Option(..., "--client", "-c"),
 
 
 @app.command()
+def costs(month: str = typer.Option(None, help="Měsíc RRRR-MM (výchozí aktuální)")):
+    """Přehled nákladů a příjmů po kanálech (proměnné z API + poměrná část fixních)."""
+    from clipper import costs as c
+
+    rows = c.report(month)
+    typer.echo(f"Náklady {month or 'tento měsíc'} (kurz {c.config().usd_czk} Kč/$):\n")
+    typer.echo(c.format_table(rows))
+    if not month:
+        typer.echo(f"\nOdhad za celý měsíc: {c.money(c.projection_usd())}")
+        b = c.config().budget_monthly_czk
+        if b:
+            spent = c.month_to_date_usd() * c.config().usd_czk
+            typer.echo(f"Rozpočet: {spent:,.0f} / {b:,.0f} Kč ({spent / b * 100:.0f} %)".replace(",", " "))
+
+
+@app.command()
+def income(amount: float = typer.Argument(..., help="Částka příjmu"),
+           client: str = typer.Option(..., "--client", "-c"),
+           currency: str = typer.Option("CZK", help="CZK | USD"),
+           note: str = typer.Option("", help="Např. 'YouTube říjen', 'affiliate Amazon'")):
+    """Zapíše příjem kanálu (YouTube, affiliate, sponzor…) – v přehledu pak vidíš zisk."""
+    from clipper import costs as c
+
+    usd = amount / c.config().usd_czk if currency.upper() == "CZK" else amount
+    c.record("income", usd, amount, currency.upper(), note=note, client=client, ref="")
+    typer.echo(f"Zapsán příjem {amount:g} {currency.upper()} pro {client}.")
+
+
+@app.command()
 def longform(client: str = typer.Option(..., "--client", "-c"),
              force: bool = typer.Option(False, help="Sestavit znovu, i když tento týden už existuje")):
     """Sestaví týdenní dlouhé video z nejlepších nápadů kanálu."""
@@ -161,6 +190,7 @@ def worker():
     sched.add_job(safe(pipeline.maybe_build_wiki), "interval", hours=1)
     sched.add_job(safe(pipeline.discover_sources), "interval", hours=6, next_run_time=_now())
     sched.add_job(safe(_cleanup_job), "interval", hours=24)
+    sched.add_job(safe(pipeline.costs_job), "interval", hours=1)
     notify.send("🤖 clipper worker spuštěn")
     sched.start()
 

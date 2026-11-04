@@ -1,0 +1,15 @@
+# Evidence nákladů: clipper costs | clipper income <částka> -c <kanál>
+usd_czk: 23.0            # kurz pro přepočet (API se platí v $, přehledy v Kč)
+currency: CZK            # CZK | USD
+budget_monthly_czk: 2000 # měsíční rozpočet; při překročení přijde varování na Telegram
+pause_on_budget: false   # true = po překročení zastavit výrobu nových videí (publikace běží dál)
+channels: [mychannel, stoic]   # mezi tyto kanály se dělí fixní náklady
+
+fixed:                   # měsíční fixní náklady (v přehledu se rozpočítávají podle dnů)
+  - {name: "Upload-Post Basic", czk: 581.92}
+  - {name: "Contabo VPS", czk: 226.89}
+
+prices:                  # odhady z ceníků (skutečnost = faktury)
+  openai_tts_usd_per_min: 0.015
+  elevenlabs_usd_per_1k_chars: 0.20
+  groq_usd_per_hour: {whisper-large-v3: 0.111, whisper-large-v3-turbo: 0.04}

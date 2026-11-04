@@ -12,7 +12,7 @@ import uuid
 from datetime import timedelta
 from pathlib import Path
 
-from clipper import notify
+from clipper import costs, notify
 from clipper.config import ClientConfig, get_client, load_clients
 from clipper.db import (Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, kv_get, kv_set,
                         select, session, utcnow)
@@ -42,6 +42,8 @@ def discover_sources() -> int:
     """Automatické hledání epizod v žebříčcích podcastů (kanály s sources.discover.enabled)."""
     from clipper.ingest.discover import discover
 
+    if budget_paused():
+        return 0
     added = 0
     for cfg in load_clients().values():
         if not cfg.sources.discover.enabled:
@@ -268,7 +270,7 @@ def maybe_build_longforms() -> None:
         lf = cfg.explainer.longform
         if cfg.mode != "explainer" or not lf.enabled:
             continue
-        if datetime.now(ZoneInfo(cfg.publish.timezone)).weekday() != lf.weekday:
+        if datetime.now(ZoneInfo(cfg.publish.timezone)).weekday() != lf.weekday or budget_paused():
             continue
         try:
             clip = build_longform(cfg)
@@ -293,7 +295,7 @@ def maybe_build_wiki() -> None:
         wc = cfg.explainer.wiki
         if cfg.mode != "explainer" or not wc.enabled:
             continue
-        if datetime.now(ZoneInfo(cfg.publish.timezone)).weekday() not in wc.weekdays:
+        if datetime.now(ZoneInfo(cfg.publish.timezone)).weekday() not in wc.weekdays or budget_paused():
             continue
         try:
             clip = build_wiki_longform(cfg)
@@ -312,6 +314,12 @@ def process_video(video_id: str, selector: str = "auto", force: bool = False) ->
         v = s.get(Video, video_id)
     if v is None:
         raise KeyError(video_id)
+    with costs.context(v.client, v.id):  # všechny náklady se připíšou kanálu a zdroji
+        _process_video(v, selector, force)
+
+
+def _process_video(v: Video, selector: str, force: bool) -> None:
+    video_id = v.id
     cfg = get_client(v.client)
     try:
         if v.status == VideoStatus.DISCOVERED and not _step_transcribe(v, cfg, force):
@@ -333,8 +341,44 @@ def process_video(video_id: str, selector: str = "auto", force: bool = False) ->
         raise
 
 
+def budget_paused() -> bool:
+    """Po překročení měsíčního rozpočtu (config/costs.yaml) se nová videa nevyrábějí."""
+    cfg = costs.config()
+    if not (cfg.pause_on_budget and costs.over_budget()):
+        return False
+    today = utcnow().date().isoformat()
+    if kv_get("budget_paused_notified") != today:
+        kv_set("budget_paused_notified", today)
+        notify.send(f"⛔ Rozpočet {cfg.budget_monthly_czk:,.0f} Kč na tento měsíc je vyčerpaný – výroba nových "
+                    f"videí je pozastavená (publikace schválených pokračuje). Změna: config/costs.yaml"
+                    .replace(",", " "))
+    log.warning("Rozpočet vyčerpán – výroba pozastavena")
+    return True
+
+
+def costs_job() -> None:
+    """Týdenní souhrn nákladů (neděle večer) a jednorázové varování při překročení rozpočtu."""
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+
+    now = datetime.now(ZoneInfo("Europe/Prague"))
+    y, w, _ = now.isocalendar()
+    if now.weekday() == 6 and now.hour >= 20 and kv_get("costs_week") != f"{y}-{w}":
+        kv_set("costs_week", f"{y}-{w}")
+        notify.send(costs.weekly_summary())
+    cfg = costs.config()
+    if cfg.budget_monthly_czk and not cfg.pause_on_budget and costs.over_budget():
+        today = now.date().isoformat()
+        if kv_get("budget_warned") != today:
+            kv_set("budget_warned", today)
+            notify.send(f"⚠️ Měsíční rozpočet {cfg.budget_monthly_czk:,.0f} Kč překročen.\n".replace(",", " ")
+                        + costs.weekly_summary())
+
+
 def process_queue(selector: str = "auto") -> int:
     """Zpracuje všechna čekající videa (s backoffem po chybách). Vrací počet zpracovaných."""
+    if budget_paused():
+        return 0
     now = utcnow()
     with session() as s:
         pending = list(s.exec(select(Video).where(Video.status.in_(

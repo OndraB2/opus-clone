@@ -248,6 +248,13 @@ def candidates(cfg: ClientConfig) -> list[Episode]:
 
 
 def discover(cfg: ClientConfig, dry_run: bool = False) -> list[tuple[Episode, EpisodePick]]:
+    from clipper import costs
+
+    with costs.context(cfg.name, "discover"):
+        return _discover(cfg, dry_run)
+
+
+def _discover(cfg: ClientConfig, dry_run: bool = False) -> list[tuple[Episode, EpisodePick]]:
     """Najde nové epizody, nechá Claude vybrat nejlepší a přidá je do fronty (v rámci denního rozpočtu)."""
     dc = cfg.sources.discover
     remaining = dc.episodes_per_day - _added_today(cfg.name)

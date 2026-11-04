@@ -57,4 +57,6 @@ def parse(system: str, user: str, schema: type[T], label: str, max_tokens: int =
     cost = (u.input_tokens * price_in + u.output_tokens * price_out) / 1e6
     log.info("Claude %s | model %s | vstup %d tok, výstup %d tok | ≈ %.3f $ (request %s)",
              label, resp.model, u.input_tokens, u.output_tokens, cost, request_id)
+    from clipper import costs
+    costs.record("claude", cost, u.input_tokens + u.output_tokens, "tok", note=f"{label} ({resp.model})")
     return parsed

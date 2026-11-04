@@ -55,6 +55,13 @@ def _fmt(t: float) -> str:
 
 
 def build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
+    from clipper import costs
+
+    with costs.context(cfg.name, "build_longform"):
+        return _build_longform(cfg, force)
+
+
+def _build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
     lf = cfg.explainer.longform
     vid = _week_id(cfg)
     with session() as s:

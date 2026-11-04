@@ -20,3 +20,11 @@ def isolated(tmp_path, monkeypatch):
     yield
     get_settings.cache_clear()
     db._engine = None
+
+
+@pytest.fixture(autouse=True)
+def fresh_costs_config():
+    from clipper import costs
+    costs.config.cache_clear()
+    yield
+    costs.config.cache_clear()

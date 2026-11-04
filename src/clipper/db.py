@@ -122,6 +122,7 @@ def engine():
         s = get_settings()
         s.data_dir.mkdir(parents=True, exist_ok=True)
         _engine = create_engine(f"sqlite:///{s.db_path}", connect_args={"timeout": 30})
+        import clipper.costs  # noqa: F401 – registruje tabulku Cost do metadat
         SQLModel.metadata.create_all(_engine)
         _migrate(_engine)
     return _engine

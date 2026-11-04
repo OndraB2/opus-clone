@@ -123,6 +123,13 @@ def choose_article(cfg: ClientConfig) -> Article | None:
 
 
 def build_wiki_longform(cfg: ClientConfig, topic: str | None = None, force: bool = False) -> Clip | None:
+    from clipper import costs
+
+    with costs.context(cfg.name, "build_wiki_longform"):
+        return _build_wiki_longform(cfg, topic, force)
+
+
+def _build_wiki_longform(cfg: ClientConfig, topic: str | None = None, force: bool = False) -> Clip | None:
     today = utcnow().date().isoformat()
     if not force and kv_get(f"wiki_last:{cfg.name}") == today:
         log.info("Wiki long-form %s: dnes už hotovo", cfg.name)
