@@ -92,7 +92,19 @@ uv run clipper longform -c mychannel                   # týdenní dlouhé video
 
 Konfigurace je v `config/clients/mychannel.yaml` (`mode: explainer`). Klíče: `OPENAI_API_KEY` (hlas), `PIXABAY_API_KEY` nebo `PEXELS_API_KEY` (záběry, zdarma; Pexels občas pozastavuje vydávání klíčů, použít jde i oba). Bez nich se použije Piper a gameplay z `assets/gameplay/`.
 
-**Automatické hledání zdrojů (`sources.discover`):** zdroje nemusíš vybírat ručně. Worker každých 6 hodin:
+**Pevný denní rozvrh workeru (pražský čas, nezávisí na restartu):**
+
+| Čas | Úloha |
+|---|---|
+| 6:00 (+ 12:00, 18:00 jako pojistka) | hledání epizod podcastů + další části knih (v rámci denních limitů) |
+| 7:00 (+ 13:00) | dlouhé video z Wikipedie ve dny `explainer.wiki.weekdays` (st, so) |
+| 7:30 (+ 13:30) | týdenní kompilace v den `explainer.longform.weekday` (ne) |
+| 4:00 | úklid starých souborů |
+| každou hodinu :05 | kontrola rozpočtu, v neděli od 20:00 týdenní souhrn nákladů |
+
+Zpracování fronty, schvalování, plánování a publikace běží průběžně (po 30 s až 2 min). Opakované běhy jsou jen pojistka: denní limity zabrání duplicitám.
+
+**Automatické hledání zdrojů (`sources.discover`):** zdroje nemusíš vybírat ručně. Worker denně v 6:00 pražského času (pojistka ve 12:00 a 18:00, když ráno nic nenašel):
 1. načte top podcasty v kategoriích (žebříčky Apple Podcasts, nebo trending z Podcast Index),
 2. z jejich RSS vezme epizody z posledních dní (bez trailerů a krátkých dílů),
 3. Claude podle názvu a popisu vybere ty s nejsilnějšími nápady pro tvou niku (~0,06 $ za běh),

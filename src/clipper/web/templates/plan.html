@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_cell.html" import cell, slot_head %}
+{% from "_cell.html" import cell, slot_head, platform_links, long_tag %}
 {% block title %}Plán{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Plán vysílání</h1></div>
@@ -36,8 +36,8 @@
       <tbody>{% for p, c in published %}{% set ch = chans.get(p.client) %}
         <tr style="--ch: {{ ch.color if ch else '#9AA1AD' }}"><td class="num nowrap">{{ p.scheduled_at|prague("%-d. %-m. %H:%M") }}</td>
           <td><span class="ident ident-sm">{{ ch.name if ch else p.client }}</span></td>
-          <td>{{ c.title }}</td>
-          <td class="nowrap">{% set l = post_link(p) %}{% if l %}<a href="{{ l }}" target="_blank" rel="noopener">YouTube {{ icon("external", 13) }}</a>{% endif %}</td></tr>
+          <td>{{ c.title }} {{ long_tag(c) }}</td>
+          <td>{{ platform_links(post_links(p, c)) }}</td></tr>
       {% endfor %}</tbody>
     </table>
     {% else %}<p class="empty-note">Zatím nic publikovaného.</p>{% endif %}

@@ -7,13 +7,21 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     # env_ignore_empty: prázdné "KLIC=" v .env = nenastaveno (jinak by z YTDLP_COOKIES= byla cesta ".")
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _drop_comment_values(cls, v):
+        # Docker Compose u „KEY=   # komentář“ předá jako hodnotu samotný komentář → brát jako prázdné
+        if isinstance(v, str) and v.lstrip().startswith("#"):
+            return None
+        return v
 
     data_dir: Path = Path("data")
     clients_dir: Path = Path("config/clients")

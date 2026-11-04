@@ -67,3 +67,25 @@ def test_income_form_records_cost(client):
     with session() as s:
         c = s.exec(select(Cost).where(Cost.service == "income")).one()
         assert c.client == "ch" and abs(c.amount_usd - 10.0) < 1e-6  # 230 Kč / 23 Kč za $
+
+
+def test_post_links_per_platform():
+    import json
+    from datetime import UTC, datetime
+
+    from clipper.db import Clip, ClipKind, Post
+    from clipper.web.app import post_links
+
+    resp = {"results": [
+        {"platform": "youtube", "success": True, "platform_post_id": "abc123"},
+        {"platform": "instagram", "success": False, "error": "session invalidated"},
+        {"platform": "tiktok", "skipped": True},
+    ]}
+    p = Post(clip_id=1, client="x", scheduled_at=datetime.now(UTC), response=json.dumps(resp))
+    long = Clip(video_id="v", idx=0, start=0, end=600, kind=ClipKind.LONGFORM)
+    links = post_links(p, long)
+    assert [(l["name"], l["ok"]) for l in links] == [("YouTube", True), ("Instagram", False)]
+    assert links[0]["url"] == "https://youtube.com/watch?v=abc123"
+    assert "session" in links[1]["error"]
+    short = Clip(video_id="v", idx=0, start=0, end=50, kind=ClipKind.SHORT)
+    assert post_links(p, short)[0]["url"] == "https://youtube.com/shorts/abc123"

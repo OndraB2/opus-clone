@@ -194,6 +194,32 @@ h2 { margin: 0; font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.00
 .queue-sub > span { white-space: nowrap; }
 .queue-actions { display: flex; gap: 6px; }
 
+/* odkazy po sítích + štítek dlouhého videa */
+.plat-links { display: flex !important; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; font-size: var(--fs-xs); font-weight: 600; }
+.plat-links a, .plat-links span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.plat-fail { color: var(--fail); cursor: help; }
+.rd-cell .cell-state { flex-wrap: wrap; row-gap: 4px; }
+.long-tag { padding: 0 5px; border: 1px solid var(--line-soft); border-radius: 4px; font-size: 10px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
+
+/* dlouhá videa */
+.panel-long { margin-bottom: 20px; }
+.panel-long .panel-head { flex-wrap: wrap; }
+.panel-long .panel-sub .ident { margin-right: 2px; }
+.longs { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.long-item { display: grid; grid-template-columns: 128px minmax(0, 1fr) minmax(150px, auto); gap: 14px; align-items: center; padding: 8px; border-radius: var(--radius-sm); }
+.long-item:hover { background: var(--panel-2); }
+.long-thumb { width: 128px; height: 72px; object-fit: cover; border-radius: 5px; background: var(--panel-2); }
+.long-state { display: grid; justify-items: end; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); text-align: right; }
+.long-state .plat-links { justify-content: flex-end; margin-top: 0; }
+.wait-link { color: var(--wait); font-weight: 600; text-decoration: none; }
+.wait-link:hover { text-decoration: underline; }
+@media (max-width: 760px) {
+  .long-item { grid-template-columns: 96px minmax(0, 1fr); }
+  .long-thumb { width: 96px; height: 54px; }
+  .long-state { grid-column: 1 / -1; justify-items: start; text-align: left; }
+  .long-state .plat-links { justify-content: flex-start; }
+}
+
 .alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .alert { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--panel-2); font-size: var(--fs-sm); }
 .alert div { display: grid; gap: 2px; }

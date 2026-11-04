@@ -174,7 +174,7 @@ def process(selector: str = typer.Option("auto")):
 @app.command()
 def poll():
     """Jednorázově zkontroluje RSS kanály a složky klientů."""
-    typer.echo(f"Nových videí: {pipeline.poll_sources()}")
+    typer.echo(f"Nových videí: {pipeline.poll_sources() + pipeline.poll_books()}")
 
 
 @app.command()
@@ -193,19 +193,26 @@ def worker():
         run.__name__ = run.__qualname__ = fn.__name__
         return run
 
-    sched = BlockingScheduler(job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 300})
+    # Denní výroba v PEVNÝCH časech (pražský čas) – nezávisle na tom, kdy se worker restartoval.
+    # Opakované běhy jsou jen pojistka: denní limity a „už hotovo“ kontroly zabrání duplicitám.
+    tz = "Europe/Prague"
+    sched = BlockingScheduler(timezone=tz,
+                              job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 300})
+    # průběžné úlohy (reagují na stav, na čase nezáleží)
     sched.add_job(safe(pipeline.poll_sources), "interval", minutes=15, next_run_time=_now())
     sched.add_job(safe(pipeline.process_queue), "interval", minutes=2, next_run_time=_now())
     sched.add_job(safe(pipeline.handle_telegram_decisions), "interval", seconds=30)
     sched.add_job(safe(pipeline.schedule_approved), "interval", minutes=1)
     sched.add_job(safe(pipeline.publish_due), "interval", minutes=1)
     sched.add_job(safe(pipeline.check_uploads), "interval", minutes=2)
-    sched.add_job(safe(pipeline.maybe_build_longforms), "interval", hours=1, next_run_time=_now())
-    sched.add_job(safe(pipeline.maybe_build_wiki), "interval", hours=1)
-    sched.add_job(safe(pipeline.discover_sources), "interval", hours=6, next_run_time=_now())
-    sched.add_job(safe(_cleanup_job), "interval", hours=24)
-    sched.add_job(safe(pipeline.costs_job), "interval", hours=1)
     sched.add_job(safe(pipeline.heartbeat), "interval", minutes=1, next_run_time=_now())
+    # pevný denní rozvrh
+    sched.add_job(safe(pipeline.poll_books), "cron", hour="6,12,18", minute=0)       # části knih
+    sched.add_job(safe(pipeline.discover_sources), "cron", hour="6,12,18", minute=0)  # epizody podcastů
+    sched.add_job(safe(pipeline.maybe_build_wiki), "cron", hour="7,13", minute=0)     # st + so
+    sched.add_job(safe(pipeline.maybe_build_longforms), "cron", hour="7,13", minute=30)  # neděle
+    sched.add_job(safe(_cleanup_job), "cron", hour=4, minute=0)
+    sched.add_job(safe(pipeline.costs_job), "cron", minute=5)
     notify.send("🤖 clipper worker spuštěn")
     sched.start()
 

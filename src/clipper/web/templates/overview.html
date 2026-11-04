@@ -1,7 +1,39 @@
 {% extends "base.html" %}
+{% from "_cell.html" import platform_links %}
 {% block title %}Přehled{% endblock %}
 {% block content %}
 {% include "_rundown.html" %}
+
+<section class="panel panel-long" aria-labelledby="long-title">
+  <div class="panel-head">
+    <h2 id="long-title">Dlouhá videa</h2>
+    {% if longs.upcoming %}<span class="panel-sub">Další výroba: {% for u in longs.upcoming[:2] %}<span class="nowrap" style="--ch: {{ u.channel.color }}"><span class="ident ident-sm">{{ u.channel.name }}</span> {{ u.kind }} {{ DAYS_CS[u.at.weekday()] }}&nbsp;{{ u.at.day }}.&nbsp;{{ u.at.month }}. {{ u.at.strftime("%H:%M") }}</span>{{ " · " if not loop.last }}{% endfor %}</span>{% endif %}
+  </div>
+  {% if longs.videos %}
+  <ul class="longs">
+    {% for it in longs.videos %}{% set c = it.clip %}{% set p = it.post %}
+    <li class="long-item" style="--ch: {{ it.channel.color }}">
+      <img class="long-thumb" src="/thumb/{{ c.id }}" alt="" loading="lazy" width="128" height="72">
+      <div class="queue-text">
+        <span class="ident ident-sm">{{ it.channel.name }}</span>
+        <span class="queue-title">{{ c.title }}</span>
+        <span class="queue-sub num"><span>{{ it.kind }}</span> · <span>{{ "%.0f"|format(c.duration / 60) }}&nbsp;min</span> · <span>{{ c.created_at|ago }}</span></span>
+      </div>
+      <div class="long-state">
+        {% if c.status == "awaiting_approval" %}<a class="wait-link" href="/schvalovani?kanal={{ it.channel.key }}#clip-{{ c.id }}">Čeká na schválení</a>
+        {% elif p and p.status == "published" %}<span class="aired">Vyšlo {{ p.scheduled_at|prague("%-d. %-m.") }}</span>{{ platform_links(it.links) }}
+        {% elif p and p.status == "failed" %}<span class="plat-fail" title="{{ p.error }}">Upload selhal</span>
+        {% elif p and p.status == "uploading" %}<span>Nahrává se</span>
+        {% elif p %}<span>Vyjde {{ p.scheduled_at|prague("%-d. %-m. %H:%M") }}</span>
+        {% else %}<span>{{ CLIP_STATUS.get(c.status, c.status) }}</span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-note">Zatím žádné dlouhé video. Z Wikipedie vznikají ve středu a v sobotu, týdenní kompilace v neděli (vždy v 7:00 pražského času).</p>
+  {% endif %}
+</section>
 
 <div class="overview-lower">
   <section class="panel panel-queue" aria-labelledby="wait-title">
@@ -27,7 +59,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="empty-note">{{ icon("inbox", 18) }} Nic nečeká. Nové shorty vznikají z epizod, které systém najde každých 6 hodin, a z knih jednou denně.</p>
+    <p class="empty-note">{{ icon("inbox", 18) }} Nic nečeká. Nové epizody a části knih se hledají denně v 6:00 (pojistka ve 12:00 a 18:00), shorty jsou ke schválení zhruba do 20 minut.</p>
     {% endif %}
   </section>
 

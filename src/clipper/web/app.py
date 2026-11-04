@@ -60,6 +60,7 @@ templates.env.filters["prague"] = prague
 templates.env.filters["ago"] = ago
 templates.env.filters["tz"] = ZoneInfo
 templates.env.globals["money"] = costs.money
+templates.env.globals["DAYS_CS"] = DAYS_CS
 templates.env.globals["CLIP_STATUS"] = {
     "planned": "Naplánováno", "rendered": "Vyrobeno", "awaiting_approval": "Čeká na schválení",
     "approved": "Schváleno", "scheduled": "Ve vysílacím plánu", "published": "Publikováno",
@@ -89,19 +90,28 @@ def channels() -> list[Channel]:
     return out
 
 
-def post_link(p: Post) -> str:
-    """Odkaz na publikované video z odpovědi Upload-Postu (nebo ručně zapsaného ID)."""
+PLATFORMS = {"youtube": "YouTube", "instagram": "Instagram", "tiktok": "TikTok", "facebook": "Facebook",
+             "x": "X", "threads": "Threads", "linkedin": "LinkedIn", "pinterest": "Pinterest"}
+
+
+def post_links(p: Post, clip: Clip | None = None) -> list[dict]:
+    """Výsledek uploadu po sítích: [{name, url, ok, error}] z odpovědi Upload-Postu."""
     try:
         data = json.loads(p.response or "{}")
     except ValueError:
-        return ""
+        return []
+    long = bool(clip and clip.kind == ClipKind.LONGFORM)
+    out = []
     for r in data.get("results") or []:
-        link = pipeline._post_link(r)
-        if link:
-            return link
-    if data.get("youtube"):
-        return f"https://youtube.com/shorts/{data['youtube']}"
-    return ""
+        if r.get("skipped"):
+            continue
+        plat = r.get("platform") or "?"
+        ok = r.get("success") is not False
+        out.append({"name": PLATFORMS.get(plat, plat.capitalize()), "url": pipeline._post_link(r, long) if ok else "",
+                    "ok": ok, "error": "" if ok else str(r.get("error") or r.get("message") or "selhalo")[:200]})
+    if not out and data.get("youtube"):  # ručně zapsané ID
+        out.append({"name": "YouTube", "url": f"https://youtube.com/shorts/{data['youtube']}", "ok": True, "error": ""})
+    return out
 
 
 def worker_state() -> dict:
@@ -121,7 +131,7 @@ class Cell:
     state: str  # published | uploading | scheduled | failed | empty | past
     clip: Clip | None = None
     post: Post | None = None
-    link: str = ""
+    links: list[dict] = field(default_factory=list)  # po sítích (jen u publikovaných)
     hint: bool = False  # v tomto (nejbližším volném) slotu ukázat, kolik čeká na schválení
 
 
@@ -182,7 +192,7 @@ def rundown(day_offset: int = 0) -> list[RundownRow]:
                     cell.post, cell.clip = p, s.get(Clip, p.clip_id)
                     cell.state = {PostStatus.PUBLISHED: "published", PostStatus.UPLOADING: "uploading",
                                   PostStatus.FAILED: "failed"}.get(p.status, "scheduled")
-                    cell.link = post_link(p) if p.status == PostStatus.PUBLISHED else ""
+                    cell.links = post_links(p, cell.clip) if p.status == PostStatus.PUBLISHED else []
                 elif cell.state == "empty" and not pub.enabled:
                     cell.state = "off"
                 row.cells.append(cell)
@@ -211,6 +221,52 @@ def awaiting(client: str | None = None) -> list[tuple[Clip, Video, Channel]]:
     with session() as s:
         items = list(s.exec(q.order_by(Clip.created_at, Clip.idx)))
     return [(c, v, chans.get(v.client) or Channel(v.client, v.client, NEUTRAL, None)) for c, v in items]
+
+
+LONG_KIND = {"wiki": "Wikipedie", "comp": "Týdenní kompilace"}
+
+
+def longforms(limit: int = 6) -> dict:
+    """Dlouhá videa (16:9): poslední/naplánovaná s jejich stavem a kdy vznikne další."""
+    from clipper.explainer.longform import _week_id
+
+    chans = {c.key: c for c in channels()}
+    since = utcnow() - timedelta(days=30)
+    items = []
+    with session() as s:
+        rows = list(s.exec(select(Clip, Video).join(Video).where(
+            Clip.kind == ClipKind.LONGFORM, Clip.created_at >= since,
+            Clip.status.not_in([ClipStatus.REJECTED, ClipStatus.PLANNED])).order_by(Clip.created_at.desc())))
+        for c, v in rows[:limit]:
+            post = s.exec(select(Post).where(Post.clip_id == c.id).order_by(Post.id.desc())).first()
+            items.append({"clip": c, "channel": chans.get(v.client) or Channel(v.client, v.client, NEUTRAL, None),
+                          "kind": LONG_KIND.get(v.id.split(":")[0], "Long-form"), "post": post,
+                          "links": post_links(post, c) if post and post.status == PostStatus.PUBLISHED else []})
+        upcoming = []
+        now = datetime.now(PRAGUE)
+        for ch in channels():
+            ex = ch.cfg.explainer
+            if ch.cfg.mode != "explainer":
+                continue
+            plans = []  # (dny v týdnu, čas výroby, poslední pokus dne, druh, hotovo dnes?)
+            if ex.wiki.enabled:
+                plans.append((set(ex.wiki.weekdays), time(7, 0), time(13, 0), "Wikipedie",
+                              kv_get(f"wiki_last:{ch.key}") == utcnow().date().isoformat()))
+            if ex.longform.enabled:
+                plans.append(({ex.longform.weekday}, time(7, 30), time(13, 30), "Týdenní kompilace",
+                              s.get(Video, _week_id(ch.cfg)) is not None))
+            for days, at, last, label, done_today in plans:
+                for d in range(8):
+                    day = now.date() + timedelta(days=d)
+                    if day.weekday() not in days:
+                        continue
+                    if d == 0 and (done_today or now.time() > last):
+                        continue
+                    upcoming.append({"channel": ch, "kind": label,
+                                     "at": datetime.combine(day, at, tzinfo=PRAGUE)})
+                    break
+    upcoming.sort(key=lambda u: u["at"])
+    return {"videos": items, "upcoming": upcoming}
 
 
 def alerts() -> list[dict]:
@@ -276,7 +332,7 @@ def overview(request: Request, den: int = 0):
             "rows": rows, "cols": columns(rows), "day": den, "day_label": day_label, "now": utcnow()})
     rows = rundown(den)
     return render(request, "overview.html", rows=rows, cols=columns(rows), day=den, day_label=day_label,
-                  items=awaiting()[:4], alerts=alerts(), now=utcnow())
+                  items=awaiting()[:4], alerts=alerts(), longs=longforms(), now=utcnow())
 
 
 @app.get("/schvalovani", response_class=HTMLResponse)
@@ -303,7 +359,7 @@ def plan(request: Request):
                 elif c.hint:
                     hinted.add(row.channel.key)
     return render(request, "plan.html", days=days, published=published, failed=failed, chans=chans,
-                  post_link=post_link, now=utcnow())
+                  post_links=post_links, now=utcnow())
 
 
 @app.get("/zdroje", response_class=HTMLResponse)

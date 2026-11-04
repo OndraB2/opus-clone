@@ -1,19 +1,33 @@
 {% from "_icons.html" import icon %}
 {# Obsah buňky vysílacího plánu – sdílený Přehledem i Plánem (stejné stavy, popisky a ikony) #}
+{# Odkazy po sítích; selhaná síť červeně s chybou v title #}
+{% macro platform_links(links) -%}
+{% if links %}<span class="plat-links">{% for l in links %}
+  {% if l.ok and l.url %}<a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.name }} {{ icon("external", 12) }}</a>
+  {% elif l.ok %}<span>{{ l.name }} {{ icon("check", 12) }}</span>
+  {% else %}<span class="plat-fail" title="{{ l.error }}">{{ l.name }} {{ icon("x", 12) }}</span>{% endif %}
+{% endfor %}</span>{% endif %}
+{%- endmacro %}
+
+{# Štítek dlouhého videa (16:9) – aby se v plánu odlišilo od shortů #}
+{% macro long_tag(clip) -%}
+{% if clip and clip.kind == "longform" %}<span class="long-tag">16:9 · {{ "%.0f"|format(clip.duration / 60) }} min</span>{% endif %}
+{%- endmacro %}
+
 {% macro cell(c, row) -%}
 {% if not c %}
 {% elif c.state == "published" %}
-  <span class="cell-state"><span class="aired">{{ icon("check", 13) }} Vyšlo</span></span>
+  <span class="cell-state"><span class="aired">{{ icon("check", 13) }} Vyšlo</span>{{ long_tag(c.clip) }}</span>
   <span class="cell-title">{{ c.clip.title }}</span>
-  {% if c.link %}<a class="cell-link" href="{{ c.link }}" target="_blank" rel="noopener">YouTube {{ icon("external", 13) }}</a>{% endif %}
+  {{ platform_links(c.links) }}
 {% elif c.state == "uploading" %}
-  <span class="cell-state">{{ icon("upload", 14) }} Nahrává se</span>
+  <span class="cell-state">{{ icon("upload", 14) }} Nahrává se{{ long_tag(c.clip) }}</span>
   <span class="cell-title">{{ c.clip.title }}</span>
 {% elif c.state == "scheduled" %}
-  <span class="cell-state">{{ icon("clock", 14) }} Naplánováno</span>
+  <span class="cell-state">{{ icon("clock", 14) }} Naplánováno{{ long_tag(c.clip) }}</span>
   <span class="cell-title">{{ c.clip.title }}</span>
 {% elif c.state == "failed" %}
-  <span class="cell-state">{{ icon("alert", 14) }} Upload selhal</span>
+  <span class="cell-state">{{ icon("alert", 14) }} Upload selhal{{ long_tag(c.clip) }}</span>
   <span class="cell-title">{{ c.clip.title }}</span>
   <form method="post" action="/posty/{{ c.post.id }}/znovu"><button class="btn btn-quiet btn-xs">{{ icon("retry", 13) }} Zkusit znovu</button></form>
 {% elif c.state == "empty" %}

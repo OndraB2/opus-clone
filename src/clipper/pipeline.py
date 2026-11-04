@@ -32,10 +32,18 @@ MAX_ATTEMPTS = 3
 # ---------------------------------------------------------------- ingest
 
 def poll_sources() -> int:
+    """Průběžně: nová videa z YouTube kanálů a složek klientů."""
     new = 0
     for cfg in load_clients().values():
-        new += youtube_rss.poll(cfg) + folder.poll(cfg) + books.poll(cfg)
+        new += youtube_rss.poll(cfg) + folder.poll(cfg)
     return new
+
+
+def poll_books() -> int:
+    """V pevný čas: další části knih do fronty (v rámci denního limitu)."""
+    if budget_paused():
+        return 0
+    return sum(books.poll(cfg) for cfg in load_clients().values())
 
 
 def discover_sources() -> int:
@@ -567,13 +575,14 @@ def publish_due() -> int:
     return sent
 
 
-def _post_link(r: dict) -> str:
+def _post_link(r: dict, long: bool = False) -> str:
     """Odkaz na příspěvek; u soukromých videí Upload-Post vrací jen text → složit z ID."""
     url = r.get("post_url") or r.get("url") or ""
     if url.startswith("http"):
         return url
     if r.get("platform") == "youtube" and r.get("platform_post_id"):
-        return f"https://youtube.com/shorts/{r['platform_post_id']}"
+        vid = r["platform_post_id"]
+        return f"https://youtube.com/watch?v={vid}" if long else f"https://youtube.com/shorts/{vid}"
     return ""
 
 
@@ -598,7 +607,8 @@ def check_uploads() -> None:
         if state == "completed":
             p.status = PostStatus.PUBLISHED
             c.status = ClipStatus.PUBLISHED
-            urls = [_post_link(r) for r in results if _post_link(r)]
+            long = c.kind == ClipKind.LONGFORM
+            urls = [_post_link(r, long) for r in results if _post_link(r, long)]
             msg = f"✅ {p.client}: klip #{c.id} „{c.title}“ publikován"
             notify.send("\n".join([msg, *urls] + ([f"⚠️ selhalo: {', '.join(failed)}"] if failed else [])))
             notify.update_status(c.payload.get("tg"), "🚀 Publikováno" + (f": {urls[0]}" if urls else ""))

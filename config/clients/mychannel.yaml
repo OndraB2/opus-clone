@@ -57,7 +57,7 @@ publish:
   enabled: true
   youtube_privacy: public      # public | unlisted | private
   profile: "default"           # název profilu v Upload-Post (GET /api/uploadposts/users)
-  platforms: [youtube]         # TikTok/Instagram přidat, až budou v Upload-Post připojené
+  platforms: [youtube, instagram]   # TikTok přidat, až bude v Upload-Post připojený
   timezone: America/New_York   # globální/US publikum
   slots: ["08:00", "12:00", "16:00", "20:00"]
   max_per_day: 4               # = shorts_per_episode × episodes_per_day, ať se fronta nehromadí

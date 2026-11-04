@@ -63,6 +63,10 @@ def _headers() -> dict:
     if not contact:
         raise RuntimeError("Wikipedia vyžaduje kontakt v User-Agent: nastav v .env WIKIMEDIA_CONTACT "
                            "(tvůj e-mail nebo web), viz https://w.wiki/4wJS")
+    import unicodedata
+
+    # HTTP hlavičky smí obsahovat jen ASCII: „Ondřej Bíll“ → „Ondrej Bill“
+    contact = unicodedata.normalize("NFKD", contact).encode("ascii", "ignore").decode().strip()
     return {"User-Agent": f"DistilledIdeasBot/0.1 ({contact}) clipper/0.1"}
 
 
