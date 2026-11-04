@@ -335,10 +335,77 @@ def costs_page(request: Request, mesic: str | None = None):
     now = datetime.now(PRAGUE)
     months = [f"{(now.year * 12 + now.month - 1 - i) // 12}-{(now.month - 1 - i) % 12 + 1:02d}" for i in range(6)]
     spent_czk = costs.month_to_date_usd() * cfg.usd_czk
+    fixed_total_czk = sum(cfg.fixed_usd(f) for f in cfg.fixed) * cfg.usd_czk
+    with_videos = [r for r in ordered if r.videos]
+    avg_per_video = (sum(r.total for r in with_videos) / sum(r.videos for r in with_videos)) if with_videos else None
+    daily = costs.daily_series(mesic)
+    for d in daily:
+        d["label"] = f"{d['date'].day}."
+    monthly = costs.monthly_series()
     return render(request, "costs.html", rows=ordered, total=total, chans=chans, cfg=cfg, months=months,
+                  topups=costs.topup_advice(), fixed_total_czk=fixed_total_czk, bal=costs.balance(),
+                  chart_daily=bar_chart(daily, "label"), chart_monthly=bar_chart(monthly, "label"),
+                  n_months=len(monthly), avg_per_video=avg_per_video,
+                  split_channels=[chans[k].name if k in chans else k for k in costs._channels()],
                   month=mesic or months[0], projection=costs.projection_usd(), spent_czk=spent_czk,
                   services=[("claude", "Claude"), ("openai_tts", "Hlas"), ("elevenlabs", "ElevenLabs"),
                             ("groq", "Groq")])
+
+
+# ---------------------------------------------------------------- graf nákladů (geometrie pro SVG)
+
+CHART_SERIES = [  # pořadí skládání zdola nahoru; barvy ověřené validátorem palety (tmavý povrch)
+    ("claude", "Claude", "#3987e5"),
+    ("tts", "Hlas", "#d95926"),
+    ("groq", "Groq", "#199e70"),
+    ("fixed", "Fixní", "#6b7280"),
+]
+
+
+def _nice_max(v: float) -> float:
+    import math
+    if v <= 0:
+        return 1.0
+    exp = 10 ** math.floor(math.log10(v))
+    for m in (1, 2, 2.5, 5, 10):
+        if v <= m * exp:
+            return m * exp
+    return 10 * exp
+
+
+def bar_chart(points: list[dict], label: str, width: int = 960, height: int = 240) -> dict:
+    """Skládané sloupce nákladů + dutý sloupec příjmů na jedné ose (Kč)."""
+    rate = costs.config().usd_czk if costs.config().currency.upper() == "CZK" else 1.0
+    pad_l, pad_r, pad_t, pad_b = 56, 12, 16, 28
+    plot_w, plot_h = width - pad_l - pad_r, height - pad_t - pad_b
+    totals = [sum(p[k] for k, _, _ in CHART_SERIES) * rate for p in points]
+    top = _nice_max(max(totals + [p["income"] * rate for p in points] + [0]))
+    n = max(1, len(points))
+    slot = plot_w / n
+    has_income = any(p["income"] for p in points)
+    bw = min(28.0, slot * (0.36 if has_income else 0.6))
+    bars = []
+    for i, (p, total) in enumerate(zip(points, totals)):
+        x0 = pad_l + i * slot + (slot - (bw * 2 + 4 if has_income else bw)) / 2
+        y, segs = pad_t + plot_h, []
+        for key, name, color in CHART_SERIES:
+            v = p[key] * rate
+            h = v / top * plot_h
+            if h >= 0.5:
+                segs.append({"x": x0, "y": y - h, "w": bw, "h": max(h - 2, 0.8), "color": color, "name": name,
+                             "value": v})  # 2px mezera mezi segmenty
+                y -= h
+        if segs:
+            segs[-1]["top"] = True
+        inc = p["income"] * rate
+        bars.append({"label": p[label], "x_mid": pad_l + i * slot + slot / 2, "segs": segs, "total": total,
+                     "total_y": y, "income": inc, "income_x": x0 + bw + 4,
+                     "income_y": pad_t + plot_h - inc / top * plot_h, "income_h": inc / top * plot_h, "bw": bw})
+    ticks = [{"y": pad_t + plot_h - f * plot_h, "value": top * f} for f in (0, 0.25, 0.5, 0.75, 1)]
+    every = max(1, round(n / 12))  # popisky osy x jen u každého k-tého sloupce, ať se nepřekrývají
+    return {"w": width, "h": height, "pad_l": pad_l, "plot_r": width - pad_r, "base": pad_t + plot_h,
+            "bars": bars, "ticks": ticks, "every": every, "has_income": has_income,
+            "unit": "Kč" if rate != 1.0 else "$", "series": CHART_SERIES}
 
 
 # ---------------------------------------------------------------- média

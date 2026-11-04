@@ -120,6 +120,10 @@ def costs(month: str = typer.Option(None, help="Měsíc RRRR-MM (výchozí aktu�
     typer.echo(c.format_table(rows))
     if not month:
         typer.echo(f"\nOdhad za celý měsíc: {c.money(c.projection_usd())}")
+        typer.echo("\nDoporučené dobití kreditu (na %g týdnů):" % c.config().topup.weeks)
+        for t in c.topup_advice():
+            typer.echo(f"  {t['label']:<22} spotřeba ~{t['monthly_usd']:.1f} $/měs.  → dobít {t['recommended_usd']:.0f} $"
+                       f"  – {t['basis']}")
         b = c.config().budget_monthly_czk
         if b:
             spent = c.month_to_date_usd() * c.config().usd_czk

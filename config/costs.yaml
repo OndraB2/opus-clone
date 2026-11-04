@@ -7,9 +7,15 @@ channels: [mychannel, stoic]   # mezi tyto kanály se dělí fixní náklady
 
 fixed:                   # měsíční fixní náklady (v přehledu se rozpočítávají podle dnů)
   - {name: "Upload-Post Basic", czk: 581.92}
-  - {name: "Contabo VPS", czk: 226.89}
+  - {name: "Contabo VPS", czk: 226.83}
+
+topup:                   # doporučené dobití kreditu (stránka Náklady, clipper costs)
+  weeks: 6               # na kolik týdnů provozu dobíjet
+  min_usd: 5
+  estimates: {claude: 20, openai_tts: 6, groq: 5}   # $/měsíc, dokud není 7 dní skutečných dat
 
 prices:                  # odhady z ceníků (skutečnost = faktury)
   openai_tts_usd_per_min: 0.015
   elevenlabs_usd_per_1k_chars: 0.20
   groq_usd_per_hour: {whisper-large-v3: 0.111, whisper-large-v3-turbo: 0.04}
+start_date: 2026-11-03   # od kdy běží placené služby (fixní náklady se počítají od tohoto dne)

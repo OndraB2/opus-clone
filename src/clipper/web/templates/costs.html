@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_chart.html" import bar_chart %}
 {% block title %}Náklady{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -14,17 +15,38 @@
 </div>
 
 {% if month == months[0] %}
-<section class="budget" aria-label="Rozpočet">
-  {% set pct = (spent_czk / cfg.budget_monthly_czk * 100) if cfg.budget_monthly_czk else 0 %}
-  <div class="budget-figures">
-    <div><span class="fig num">{{ money(total.total) }}</span><span class="fig-label">utraceno tento měsíc</span></div>
-    <div><span class="fig num">{{ money(projection) }}</span><span class="fig-label">odhad za celý měsíc</span></div>
-    {% if cfg.budget_monthly_czk %}<div><span class="fig num">{{ "{:,.0f}".format(cfg.budget_monthly_czk).replace(",", " ") }} Kč</span><span class="fig-label">rozpočet</span></div>{% endif %}
+{% set neg = bal.projected_result < 0 %}
+<section class="balance" aria-labelledby="bal-title">
+  <h2 id="bal-title" class="sr-only">Bilance</h2>
+  <div class="bal-main">
+    <span class="fig-label">Výsledek měsíce (odhad)</span>
+    <span class="bal-result num {{ 'neg' if neg else 'pos' }}">{{ "−" if neg else "+" }}{{ money(bal.projected_result|abs) }}</span>
+    <span class="bal-sub">{{ "Ve ztrátě" if neg else "V zisku" }}: příjmy {{ money(bal.income) }} − náklady za celý měsíc {{ money(bal.projection) }}</span>
   </div>
+  <dl class="bal-figs">
+    <div><dt>Stojí tě měsíčně (odhad, vše)</dt><dd class="num">{{ money(bal.projection) }}</dd><dd class="dd-sub">z toho fixní {{ money(bal.monthly_fixed) }}</dd></div>
+    <div><dt>Utraceno tento měsíc</dt><dd class="num">{{ money(bal.spent) }}</dd><dd class="dd-sub">do dneška, vč. fixních</dd></div>
+    <div><dt>Příjmy tento měsíc</dt><dd class="num">{{ money(bal.income) }}</dd><dd class="dd-sub">{{ "zatím žádné" if not bal.income else "zapsané ručně" }}</dd></div>
+    <div><dt>Od začátku ({{ bal.since|prague("%-d. %-m. %Y") }})</dt><dd class="num {{ 'neg' if bal.all_result < 0 else 'pos' }}">{{ "−" if bal.all_result < 0 else "+" }}{{ money(bal.all_result|abs) }}</dd><dd class="dd-sub">náklady {{ money(bal.all_costs) }} · příjmy {{ money(bal.all_income) }}</dd></div>
+  </dl>
   {% if cfg.budget_monthly_czk %}
-  <meter class="budget-meter {{ 'is-over' if pct > 100 }}" min="0" max="100" low="70" high="90" optimum="10" value="{{ [pct, 100]|min }}" aria-label="Čerpání rozpočtu {{ pct|round|int }} %"></meter>
-  <p class="budget-note num">{{ pct|round|int }} % rozpočtu{% if pct > 100 %} – překročeno{% endif %}</p>
+  {% set pct = (spent_czk / cfg.budget_monthly_czk * 100) %}
+  <div class="bal-budget">
+    <meter class="budget-meter" min="0" max="100" low="70" high="90" optimum="10" value="{{ [pct, 100]|min }}" aria-label="Čerpání rozpočtu {{ pct|round|int }} %"></meter>
+    <span class="budget-note num">{{ pct|round|int }} % z rozpočtu {{ "{:,.0f}".format(cfg.budget_monthly_czk).replace(",", " ") }} Kč{% if pct > 100 %} – překročeno{% endif %}</span>
+  </div>
   {% endif %}
+</section>
+{% endif %}
+
+<section class="panel chart-panel" aria-labelledby="chart-title">
+  <div class="panel-head"><h2 id="chart-title">Náklady po dnech</h2><span class="panel-sub">{{ month }} · fixní náklady rozpočítané na den</span></div>
+  {{ bar_chart(chart_daily, "Náklady po dnech", "skládané sloupce Claude, hlas, Groq a fixní náklady za každý den měsíce") }}
+</section>
+{% if n_months >= 2 %}
+<section class="panel chart-panel" aria-labelledby="chart-m-title">
+  <div class="panel-head"><h2 id="chart-m-title">Náklady a příjmy po měsících</h2></div>
+  {{ bar_chart(chart_monthly, "Náklady a příjmy po měsících", "skládané sloupce nákladů a vedle nich příjmy") }}
 </section>
 {% endif %}
 
@@ -32,7 +54,7 @@
 <table class="table table-costs">
   <thead><tr><th scope="col">Kanál</th>
     {% for key, label in services %}{% if total.by_service.get(key) %}<th scope="col" class="r">{{ label }}</th>{% endif %}{% endfor %}
-    <th scope="col" class="r">Fixní</th><th scope="col" class="r">Celkem</th><th scope="col" class="r">Videí</th><th scope="col" class="r">Za video</th><th scope="col" class="r">Příjmy</th><th scope="col" class="r">Zisk</th></tr></thead>
+    <th scope="col" class="r">Fixní</th><th scope="col" class="r">Celkem</th><th scope="col" class="r">Videí</th><th scope="col" class="r" title="Náklady kanálu ÷ počet vyrobených videí tento měsíc">Za video</th><th scope="col" class="r">Příjmy</th><th scope="col" class="r">Zisk</th></tr></thead>
   <tbody>
   {% for r in rows %}{% set ch = chans.get(r.client) %}
     <tr style="--ch: {{ ch.color if ch else '#9AA1AD' }}">
@@ -50,11 +72,45 @@
   <tfoot><tr><th scope="row">Celkem</th>
     {% for key, label in services %}{% if total.by_service.get(key) %}<td class="r num">{{ money(total.by_service.get(key, 0)) }}</td>{% endif %}{% endfor %}
     <td class="r num">{{ money(total.fixed) }}</td><td class="r num strong">{{ money(total.total) }}</td><td class="r num">{{ total.videos }}</td>
-    <td class="r num">{{ money(total.total / total.videos) if total.videos else "–" }}</td><td class="r num">{{ money(total.income) }}</td>
+    <td class="r num" title="Průměr: náklady kanálů s videi ÷ počet jejich videí">{{ ("⌀ " ~ money(avg_per_video)) if avg_per_video else "–" }}</td><td class="r num">{{ money(total.income) }}</td>
     <td class="r num {{ 'neg' if total.income - total.total < 0 else 'pos' }}">{{ money(total.income - total.total) }}</td></tr></tfoot>
 </table>
 </div>
-<p class="footnote">Ceny API jsou odhad z ceníků (kurz {{ cfg.usd_czk }} Kč/$); skutečnost je ve fakturách. Fixní náklady ({% for f in cfg.fixed %}{{ f.name }}{{ ", " if not loop.last }}{% endfor %}) se rozpočítávají podle dnů a dělí mezi kanály.</p>
+<p class="footnote">Ceny API jsou odhad z ceníků (kurz {{ cfg.usd_czk }} Kč/$); skutečnost je ve fakturách. Sloupec „Fixní“ je poměrná část fixních nákladů za uplynulé dny měsíce.</p>
+
+<div class="costs-side">
+  <section class="panel" aria-labelledby="fixed-title">
+    <div class="panel-head"><h2 id="fixed-title">Fixní náklady</h2><span class="panel-sub">měsíčně</span></div>
+    <table class="table">
+      <tbody>
+      {% for f in cfg.fixed %}
+        <tr><td>{{ f.name }}</td><td class="r num">{{ "{:,.2f}".format(f.czk or f.usd * cfg.usd_czk).replace(",", " ").replace(".", ",") }} Kč</td></tr>
+      {% else %}
+        <tr><td colspan="2" class="empty-note">Žádné fixní náklady. Doplň je do <code>config/costs.yaml</code>.</td></tr>
+      {% endfor %}
+      </tbody>
+      {% if cfg.fixed %}<tfoot><tr><th scope="row">Celkem</th><td class="r num">{{ "{:,.2f}".format(fixed_total_czk).replace(",", " ").replace(".", ",") }} Kč</td></tr></tfoot>{% endif %}
+    </table>
+    {% if split_channels %}<p class="footnote">Dělí se rovným dílem mezi: {{ split_channels | join(", ") }}.</p>{% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="topup-title">
+    <div class="panel-head"><h2 id="topup-title">Doporučené dobití kreditu</h2><span class="panel-sub">na {{ cfg.topup.weeks|int }} týdnů provozu</span></div>
+    <table class="table">
+      <thead><tr><th scope="col">Služba</th><th scope="col" class="r">Spotřeba / měsíc</th><th scope="col" class="r">Dobít</th></tr></thead>
+      <tbody>
+      {% for t in topups %}
+        <tr>
+          <td><a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.label }} {{ icon("external", 13) }}</a><span class="cell-sub">{{ t.basis }}</span></td>
+          <td class="r num nowrap">{{ "%.1f"|format(t.monthly_usd) }} $<span class="cell-sub">{{ money(t.monthly_usd) if cfg.currency|upper == "CZK" else "" }}</span></td>
+          <td class="r num nowrap strong">{{ "%.0f"|format(t.recommended_usd) }} $<span class="cell-sub">{{ money(t.recommended_usd) if cfg.currency|upper == "CZK" else "" }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="footnote">Kredit se u Anthropic a OpenAI platí předem (min. 5 $). Groq má bezplatný tarif; kartu přidej, až začne hlásit chybu 429. Dobíjej zhruba jednou za {{ cfg.topup.weeks|int }} týdnů, ať kredit nedojde uprostřed výroby.</p>
+  </section>
+</div>
 
 <section class="panel income" aria-labelledby="income-title" style="--ch: var(--accent)">
   <div class="panel-head"><h2 id="income-title">Zapsat příjem</h2></div>

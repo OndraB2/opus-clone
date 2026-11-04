@@ -1,0 +1,32 @@
+{# Skládané sloupce nákladů (+ dutý sloupec příjmů) – geometrie z app.bar_chart #}
+{% macro bar_chart(c, title, desc) -%}
+<figure class="chart">
+  <svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ title }}: {{ desc }}" preserveAspectRatio="xMidYMid meet">
+    {% for t in c.ticks %}
+    <line class="grid {{ 'base' if loop.first }}" x1="{{ c.pad_l }}" x2="{{ c.plot_r }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+    <text class="tick" x="{{ c.pad_l - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ "{:,.0f}".format(t.value).replace(",", " ") }}</text>
+    {% endfor %}
+    {% for b in c.bars %}
+    <g class="bar">
+      <title>{{ b.label }}: náklady {{ "{:,.0f}".format(b.total).replace(",", " ") }} {{ c.unit }}{% for s in b.segs %} · {{ s.name }} {{ "{:,.0f}".format(s.value).replace(",", " ") }}{% endfor %}{% if c.has_income %} · příjmy {{ "{:,.0f}".format(b.income).replace(",", " ") }}{% endif %}</title>
+      <rect class="hit" x="{{ b.x_mid - 24 }}" y="{{ c.ticks[-1].y }}" width="48" height="{{ c.base - c.ticks[-1].y }}"/>
+      {% for s in b.segs %}
+      <path fill="{{ s.color }}" d="{% if s.top and s.h > 4 %}M{{ s.x }},{{ s.y + s.h }} V{{ s.y + 4 }} Q{{ s.x }},{{ s.y }} {{ s.x + 4 }},{{ s.y }} H{{ s.x + s.w - 4 }} Q{{ s.x + s.w }},{{ s.y }} {{ s.x + s.w }},{{ s.y + 4 }} V{{ s.y + s.h }} Z{% else %}M{{ s.x }},{{ s.y }} h{{ s.w }} v{{ s.h }} h-{{ s.w }} Z{% endif %}"/>
+      {% endfor %}
+      {% if c.has_income and b.income_h > 1 %}
+      <rect class="income-bar" x="{{ b.income_x + 1 }}" y="{{ b.income_y + 1 }}" width="{{ b.bw - 2 }}" height="{{ b.income_h - 1 }}" rx="3"/>
+      {% endif %}
+      {% if b.total >= 0.5 and c.bars|length <= 12 %}
+      <text class="bar-total" x="{{ b.segs[0].x + b.bw / 2 if b.segs else b.x_mid }}" y="{{ b.total_y - 6 }}" text-anchor="middle">{{ "{:,.0f}".format(b.total).replace(",", " ") }}</text>
+      {% endif %}
+      {% if loop.index0 % c.every == 0 %}<text class="xlab" x="{{ b.x_mid }}" y="{{ c.h - 8 }}" text-anchor="middle">{{ b.label }}</text>{% endif %}
+    </g>
+    {% endfor %}
+  </svg>
+  <figcaption class="legend">
+    {% for key, name, color in c.series %}<span><i style="background: {{ color }}"></i>{{ name }}</span>{% endfor %}
+    {% if c.has_income %}<span><i class="sw-income"></i>Příjmy</span>{% endif %}
+    <span class="legend-unit">v {{ c.unit }}</span>
+  </figcaption>
+</figure>
+{%- endmacro %}

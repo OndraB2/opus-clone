@@ -13,7 +13,7 @@ import contextvars
 import logging
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -56,14 +56,23 @@ class Prices(BaseModel):
         "whisper-large-v3": 0.111, "whisper-large-v3-turbo": 0.04})
 
 
+class TopupConfig(BaseModel):
+    weeks: float = 6  # na kolik týdnů provozu dobíjet
+    min_usd: float = 5  # minimální dobití (Anthropic i OpenAI berou od 5 $)
+    # odhad měsíční spotřeby v $, dokud není aspoň 7 dní skutečných dat
+    estimates: dict[str, float] = PField(default_factory=lambda: {"claude": 20, "openai_tts": 6, "groq": 5})
+
+
 class CostsConfig(BaseModel):
     usd_czk: float = 23.0  # kurz pro přepočet
     currency: str = "CZK"  # měna přehledů: CZK | USD
     budget_monthly_czk: float = 0  # 0 = bez limitu
     pause_on_budget: bool = False  # po překročení rozpočtu zastavit výrobu nových videí
     channels: list[str] = PField(default_factory=list)  # mezi které kanály dělit fixní náklady; prázdné = všechny explainer
+    start_date: date | None = None  # od kdy platíš fixní náklady (RRRR-MM-DD); prázdné = od 1. dne měsíce
     fixed: list[FixedCost] = PField(default_factory=list)
     prices: Prices = PField(default_factory=Prices)
+    topup: TopupConfig = PField(default_factory=TopupConfig)
 
     def fixed_usd(self, f: FixedCost) -> float:
         return f.usd or f.czk / self.usd_czk
@@ -175,15 +184,118 @@ def report(month: str | None = None, since: datetime | None = None) -> dict[str,
                 r.income += c.amount_usd
             else:
                 r.by_service[c.service] = r.by_service.get(c.service, 0) + c.amount_usd
+        from clipper.db import ClipStatus
+        channels = _channels()
         for clip, video in s.exec(select(Clip, Video).join(Video).where(
-                Clip.created_at >= start, Clip.created_at < end, Clip.file_path != "")):
-            rows.setdefault(video.client, Row(video.client)).videos += 1
+                Clip.created_at >= start, Clip.created_at < end,
+                Clip.status.not_in([ClipStatus.PLANNED, ClipStatus.FAILED]))):
+            if video.client in channels:  # testovací klienti (demo) se do počtu videí nepočítají
+                rows.setdefault(video.client, Row(video.client)).videos += 1
     cfg = config()
-    channels = _channels()
     monthly_fixed = sum(cfg.fixed_usd(f) for f in cfg.fixed)
+    if not since:
+        elapsed = _fixed_fraction(start, end)
     for ch in channels:
         rows.setdefault(ch, Row(ch)).fixed += monthly_fixed * elapsed / len(channels)
-    return rows
+    return {k: r for k, r in rows.items() if k in channels or r.total or r.income}
+
+
+def _start() -> datetime | None:
+    sd = config().start_date
+    return datetime.combine(sd, datetime.min.time(), tzinfo=UTC) if sd else None
+
+
+def _fixed_fraction(start: datetime, end: datetime) -> float:
+    """Podíl měsíčních fixních nákladů za období [start, end) do dneška, od začátku provozu."""
+    begin = max(start, _start() or start)
+    stop = min(end, utcnow())
+    if stop <= begin:
+        return 0.0
+    return (stop - begin).total_seconds() / (end - start).total_seconds()
+
+
+MONTHS_CS = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"]
+SERIES = ["claude", "tts", "groq", "fixed"]  # pořadí skládání ve sloupci (fixní nahoře)
+
+
+def _bucket(service: str) -> str:
+    return "tts" if service in ("openai_tts", "elevenlabs") else service
+
+
+def daily_series(month: str | None = None) -> list[dict]:
+    """Náklady po dnech v měsíci (do dneška): Claude, hlas, Groq, fixní (denní podíl) + příjmy."""
+    start, end, _ = _month_bounds(month)
+    days = (end - start).days
+    fixed_day = sum(config().fixed_usd(f) for f in config().fixed) / days
+    first = _start()
+    out = [{"date": start + timedelta(days=i), **{k: 0.0 for k in SERIES}, "income": 0.0} for i in range(days)]
+    with session() as s:
+        for c in s.exec(select(Cost).where(Cost.created_at >= start, Cost.created_at < end)):
+            ts = c.created_at if c.created_at.tzinfo else c.created_at.replace(tzinfo=UTC)
+            d = out[(ts - start).days]
+            key = _bucket(c.service)
+            if key == "income":
+                d["income"] += c.amount_usd
+            elif key in d:
+                d[key] += c.amount_usd
+    today = utcnow()
+    for d in out:
+        day_end = d["date"] + timedelta(days=1)
+        begin = max(d["date"], first) if first else d["date"]
+        stop = min(day_end, today)
+        if stop > begin:  # dnešek jen poměrně (stejně jako v tabulce)
+            d["fixed"] = fixed_day * (stop - begin).total_seconds() / 86400
+    return out  # celý měsíc; budoucí dny jsou prázdné (osa zůstane stejná)
+
+
+def monthly_series(n: int = 12) -> list[dict]:
+    """Posledních n měsíců od začátku provozu: součty služeb, fixní (poměrně), příjmy."""
+    now = utcnow()
+    out = []
+    first = _start()
+    with session() as s:
+        oldest = s.exec(select(Cost.created_at).order_by(Cost.created_at)).first()
+    if oldest and oldest.tzinfo is None:
+        oldest = oldest.replace(tzinfo=UTC)
+    origin = min(x for x in [first, oldest, now] if x)
+    for i in range(n - 1, -1, -1):
+        y, m = divmod(now.year * 12 + now.month - 1 - i, 12)
+        start = datetime(y, m + 1, 1, tzinfo=UTC)
+        ny, nm = divmod(y * 12 + m + 1, 12)
+        if datetime(ny, nm + 1, 1, tzinfo=UTC) <= origin:  # měsíc před začátkem provozu
+            continue
+        rows = report(f"{y}-{m + 1:02d}")
+        point = {"label": f"{MONTHS_CS[m]} {str(y)[2:]}", "month": f"{y}-{m + 1:02d}",
+                 **{k: 0.0 for k in SERIES}, "income": 0.0}
+        for r in rows.values():
+            for sv, v in r.by_service.items():
+                k = _bucket(sv)
+                if k in point:
+                    point[k] += v
+            point["fixed"] += r.fixed
+            point["income"] += r.income
+        out.append(point)
+    return out
+
+
+def balance() -> dict:
+    """Bilance: tento měsíc (zatím / odhad za celý měsíc) a od začátku provozu."""
+    rows = report()
+    spent = sum(r.total for r in rows.values())
+    income = sum(r.income for r in rows.values())
+    with session() as s:
+        all_costs = s.exec(select(Cost)).all()
+    variable_all = sum(c.amount_usd for c in all_costs if c.service != "income")
+    income_all = sum(c.amount_usd for c in all_costs if c.service == "income")
+    first = _start() or min((c.created_at.replace(tzinfo=UTC) if c.created_at.tzinfo is None else c.created_at
+                             for c in all_costs), default=utcnow())
+    monthly_fixed = sum(config().fixed_usd(f) for f in config().fixed)
+    fixed_all = monthly_fixed * max(0.0, (utcnow() - first).total_seconds()) / (30.44 * 86400)
+    proj = projection_usd()
+    return {"spent": spent, "income": income, "result": income - spent,
+            "projection": proj, "projected_result": income - proj, "monthly_fixed": monthly_fixed,
+            "since": first, "all_costs": variable_all + fixed_all, "all_income": income_all,
+            "all_result": income_all - variable_all - fixed_all}
 
 
 def month_to_date_usd() -> float:
@@ -253,6 +365,45 @@ def weekly_summary() -> str:
         budget = f"\nRozpočet: {pct:.0f} % z {cfg.budget_monthly_czk:,.0f} Kč".replace(",", " ")
     return (f"💰 Náklady\nTento týden (AI): {money(week_var)}" + (f" ({per_ch})" if per_ch else "")
             + f"\nMěsíc zatím (vč. fixních): {money(mtd)}\nOdhad za celý měsíc: {money(proj)}{budget}")
+
+
+TOPUP_SERVICES = [
+    ("claude", "Anthropic (Claude)", "https://console.anthropic.com/settings/billing"),
+    ("openai_tts", "OpenAI (hlas)", "https://platform.openai.com/settings/organization/billing"),
+    ("groq", "Groq (přepis)", "https://console.groq.com/settings/billing"),
+    ("elevenlabs", "ElevenLabs (hlas)", "https://elevenlabs.io/app/subscription"),
+]
+
+
+def topup_advice() -> list[dict]:
+    """Doporučené dobití kreditu podle spotřeby za posledních 30 dní (při málo datech odhad z configu)."""
+    import math
+
+    cfg = config()
+    since = utcnow() - timedelta(days=30)
+    totals: dict[str, float] = {}
+    first: datetime | None = None
+    with session() as s:
+        for c in s.exec(select(Cost).where(Cost.created_at >= since, Cost.service != "income")):
+            totals[c.service] = totals.get(c.service, 0) + c.amount_usd
+            ts = c.created_at if c.created_at.tzinfo else c.created_at.replace(tzinfo=UTC)
+            first = ts if first is None or ts < first else first
+    days = max(1.0, min(30.0, (utcnow() - first).total_seconds() / 86400)) if first else 0.0
+    out = []
+    for key, label, url in TOPUP_SERVICES:
+        estimate = cfg.topup.estimates.get(key)
+        if key not in totals and estimate is None:
+            continue  # služba se nepoužívá
+        measured = totals.get(key, 0) / days * 30 if days else 0.0
+        if days >= 7:
+            monthly, basis = measured, f"skutečná spotřeba za {days:.0f} dní"
+        else:
+            monthly, basis = (estimate or measured), "odhad (zatím méně než 7 dní dat)"
+        need = monthly * cfg.topup.weeks / 4.345
+        rec = max(cfg.topup.min_usd, math.ceil(need / 5) * 5) if monthly > 0 else 0
+        out.append({"key": key, "label": label, "url": url, "monthly_usd": monthly, "recommended_usd": rec,
+                    "basis": basis, "weeks": cfg.topup.weeks})
+    return out
 
 
 def ensure_table() -> None:

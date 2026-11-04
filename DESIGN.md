@@ -200,7 +200,7 @@ A dark, desaturated graphite studio lit by two station idents and four meaning-b
 - **Unassigned Ident** (#9aa1ad): the fallback ident for a channel with no configured colour. Neutral on purpose; it never reads as a brand.
 
 ### Secondary
-- **On-Air Red** (#ff453a): live signals only. The breathing worker lamp (radial gradient around this red), the 2px "now" line through the rundown and its "teď" tag.
+- **On-Air Red** (#ff453a): the 2px "now" line through the rundown and its "teď" tag. (The running-worker lamp is Clear Green by the operator's request.)
 - **Standby Amber** (#f2a93b): waiting for the operator. The approval count badge, "N ke schválení" links, the "čeká na schválení" link in an empty slot, intermediate source statuses, warning alerts, the budget meter's sub-optimum band.
 - **Fault Red** (#ff6b61): failure. Failed upload cells, failure alerts, source error lines, negative profit, the stopped-worker label and its hollow lamp ring, the budget meter when exceeded.
 - **Clear Green** (#47c98b): all-clear. Calm empty states ("Vše v pořádku"), done statuses, positive profit, the approved-decision check, the budget meter's healthy band.
@@ -308,7 +308,7 @@ Compact and tactile: 13px weight 650 labels with a leading 16px icon, 9px 14px p
 
 ### Navigation
 - **Top bar tabs:** 13px weight 550 Console Grey text, 6px corners. Hover fills Graphite Panel; the current page fills Raised Graphite in Monitor White and carries a 2px Distilled Yellow underline that sits on the bar's bottom edge.
-- **On-air indicator:** a 10px lamp plus label. Live: a red radial-gradient lamp that breathes (2.4s). Off: a hollow Fault Red ring and Fault Red label. On phones the live label hides and only the lamp remains.
+- **On-air indicator:** a 10px lamp plus label. Live: a Clear Green radial-gradient lamp that breathes (2.4s). Off: a hollow Fault Red ring and Fault Red label. On phones the live label hides and only the lamp remains.
 - **Day switcher:** a segmented control on a Graphite Panel track; the selected day lifts to Raised Graphite with the selected-tab shadow.
 - **Mobile:** tabs move to a full-width, horizontally scrolling second row.
 

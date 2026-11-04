@@ -81,7 +81,7 @@ code { white-space: nowrap; font-family: ui-monospace, "SF Mono", Menlo, monospa
 .count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--wait); color: #1b1407; font-size: var(--fs-xs); font-weight: 700; text-align: center; line-height: 18px; }
 .onair { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); white-space: nowrap; }
 .lamp { width: 10px; height: 10px; border-radius: 50%; background: #3a3f49; }
-.onair.is-live .lamp { background: radial-gradient(circle at 35% 35%, #ff9a92 0 18%, var(--onair) 45%, #c62a21 100%); animation: lamp 2.4s ease-in-out infinite; }
+.onair.is-live .lamp { background: radial-gradient(circle at 35% 35%, #a9f0cc 0 18%, var(--ok) 45%, #23885a 100%); animation: lamp 2.4s ease-in-out infinite; }
 .onair.is-off { color: var(--fail); }
 .onair.is-off .lamp { background: transparent; box-shadow: inset 0 0 0 2px var(--fail); }
 @keyframes lamp { 50% { opacity: 0.55; } }
@@ -301,6 +301,11 @@ label { display: grid; gap: 6px; font-size: var(--fs-xs); font-weight: 600; colo
 .budget-meter:-moz-meter-sub-sub-optimum::-moz-meter-bar { background: var(--fail); }
 .budget-note { margin: 0; font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }
 .footnote { margin: 10px 2px 24px; color: var(--muted); font-size: var(--fs-xs); max-width: 90ch; }
+.costs-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 20px; margin-bottom: 20px; align-items: start; }
+.costs-side .footnote { margin: 10px 0 0; }
+.panel-sub { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.cell-sub { display: block; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+@media (max-width: 1100px) { .costs-side { grid-template-columns: 1fr; } }
 .income-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .income-form .grow { flex: 1; min-width: 220px; }
 .income-form input[name="castka"] { width: 120px; }
@@ -332,4 +337,43 @@ label { display: grid; gap: 6px; font-size: var(--fs-xs); font-weight: 600; colo
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---------------------------------------------------------------- bilance a graf nákladů */
+.balance {
+  display: grid; grid-template-columns: minmax(240px, 1fr) 3fr; gap: 16px 32px; align-items: start;
+  margin-bottom: 20px; padding: 20px 22px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius);
+}
+.bal-main { display: grid; gap: 4px; }
+.bal-result { font-size: 2.25rem; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
+.bal-sub { font-size: var(--fs-xs); color: var(--muted); font-weight: 500; max-width: 34ch; }
+.bal-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; margin: 0; }
+.bal-figs div { display: grid; gap: 2px; align-content: start; }
+.bal-figs dt { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.bal-figs dd { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
+.bal-figs .dd-sub { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+.bal-budget { grid-column: 1 / -1; display: grid; gap: 6px; }
+.chart-panel { margin-bottom: 20px; }
+.chart { margin: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid { stroke: var(--line-soft); stroke-width: 1; }
+.chart .grid.base { stroke: var(--line); }
+.chart .tick, .chart .xlab { fill: var(--muted); font-size: 11px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.chart .bar-total { fill: var(--text-2); font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.chart .hit { fill: transparent; }
+.chart .bar:hover .hit { fill: rgb(255 255 255 / 0.035); }
+.chart .income-bar { fill: none; stroke: var(--text-2); stroke-width: 2; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend .sw-income { background: transparent; box-shadow: inset 0 0 0 2px var(--text-2); }
+.legend-unit { color: var(--muted); margin-left: auto; }
+@media (max-width: 1100px) {
+  .balance { grid-template-columns: 1fr; }
+  .bal-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.table-costs td, .table-costs th { white-space: nowrap; }
+@media (max-width: 760px) {
+  .chart { overflow-x: auto; }
+  .chart svg { min-width: 680px; }
 }
