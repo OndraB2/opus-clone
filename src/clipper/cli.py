@@ -83,6 +83,24 @@ def cleanup(dry: bool = typer.Option(False, "--dry", help="Jen ukázat, co by se
 
 
 @app.command()
+def wiki(client: str = typer.Option(..., "--client", "-c"),
+         topic: str = typer.Option(None, help="Název článku na Wikipedii (jinak další z fronty / návrh Claude)"),
+         force: bool = typer.Option(False, help="I když už dnes jedno vzniklo")):
+    """Vyrobí dlouhé video (8–10 min) z článku Wikipedie."""
+    from clipper.explainer.wiki import build_wiki_longform
+
+    cfg = get_client(client)
+    clip = build_wiki_longform(cfg, topic=topic, force=force)
+    if not clip:
+        typer.echo("Nic nevzniklo (dnes už hotovo, nebo žádné vhodné téma).")
+        return
+    pipeline._route_for_approval(clip, cfg)
+    pipeline._save(clip)
+    typer.echo(f"#{clip.id} {clip.title} ({clip.duration / 60:.1f} min) [{clip.status}]\n{clip.file_path}")
+    typer.echo(clip.description)
+
+
+@app.command()
 def longform(client: str = typer.Option(..., "--client", "-c"),
              force: bool = typer.Option(False, help="Sestavit znovu, i když tento týden už existuje")):
     """Sestaví týdenní dlouhé video z nejlepších nápadů kanálu."""
@@ -140,6 +158,7 @@ def worker():
     sched.add_job(safe(pipeline.publish_due), "interval", minutes=1)
     sched.add_job(safe(pipeline.check_uploads), "interval", minutes=2)
     sched.add_job(safe(pipeline.maybe_build_longforms), "interval", hours=1, next_run_time=_now())
+    sched.add_job(safe(pipeline.maybe_build_wiki), "interval", hours=1)
     sched.add_job(safe(pipeline.discover_sources), "interval", hours=6, next_run_time=_now())
     sched.add_job(safe(_cleanup_job), "interval", hours=24)
     notify.send("🤖 clipper worker spuštěn")

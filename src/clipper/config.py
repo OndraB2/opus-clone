@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     broll_keep_days: int = 30  # stažené stock záběry nepoužité tak dlouho se smažou
     search_cache_days: int = 7  # výsledky hledání se po tolika dnech obnoví (Pixabay chce min. 24 h)
     rejected_keep_days: int = 7  # soubory zamítnutých klipů
+    published_keep_days: int = 30  # soubory publikovaných videí (už jsou na YouTube)
+    # Wikimedia vyžaduje v User-Agent kontakt (e-mail nebo web): https://w.wiki/4wJS
+    wikimedia_contact: str | None = None
     podcastindex_key: str | None = None
     podcastindex_secret: str | None = None
 
@@ -90,9 +93,26 @@ class DiscoverConfig(BaseModel):
     blocklist: list[str] = Field(default_factory=list)  # části názvů podcastů, které nechceš
 
 
+class BookSource(BaseModel):
+    gutenberg_id: int  # ID knihy na gutenberg.org (volné dílo)
+    title: str = ""  # prázdné = z hlavičky souboru
+    author: str = ""
+    skip_parts: int = 0  # přeskočit úvodní části (předmluva / životopis od překladatele)
+
+
+class BooksConfig(BaseModel):
+    """Zdroj: knihy, které jsou volným dílem (Project Gutenberg) – každý den další část."""
+
+    enabled: bool = False
+    items: list[BookSource] = Field(default_factory=list)
+    parts_per_day: int = 1  # kolik částí denně zpracovat (1 část → shorts_per_episode shortů)
+    words_per_part: int = 3500
+
+
 class Sources(BaseModel):
     youtube_channels: list[str] = Field(default_factory=list)  # channel_id (UC…)
     discover: DiscoverConfig = Field(default_factory=DiscoverConfig)
+    books: BooksConfig = Field(default_factory=BooksConfig)
     folder: Path | None = None
     backfill: bool = False  # při prvním načtení kanálu zpracovat i starší videa
     min_source_duration: int = 240  # kratší videa (Shorts) přeskočit
@@ -117,6 +137,15 @@ class LongformConfig(BaseModel):
     publish_time: str = "17:00"  # čas publikace (v publish.timezone)
 
 
+class WikiConfig(BaseModel):
+    """Dlouhá videa (8–10 min) z článků Wikipedie – příběhy firem a zakladatelů."""
+
+    enabled: bool = False
+    weekdays: list[int] = Field(default_factory=lambda: [2, 5])  # 0 = pondělí; výchozí středa + sobota
+    topics: list[str] = Field(default_factory=list)  # vlastní fronta článků; prázdná = navrhne Claude
+    min_article_chars: int = 8000  # kratší články nemají dost látky
+
+
 class ExplainerConfig(BaseModel):
     """Vlastní videa: nápad z podcastu → původní scénář → AI hlas → záběry na pozadí."""
 
@@ -130,6 +159,9 @@ class ExplainerConfig(BaseModel):
         "Confident, energetic storyteller. Brisk, natural short-form pace, clear emphasis on key words, "
         "no exaggerated hype.")
     max_seconds: float = 59.0  # delší hlas shortu se mírně zrychlí (max. o 20 %)
+    # Kolik slov po sobě smí scénář převzít ze zdroje. Podcasty: přísně (vlastní slova);
+    # knihy, které jsou volným dílem, mohou citovat (např. 30).
+    max_copied_words: int = 9
     background: Literal["pexels", "stock", "gameplay", "mix"] = "mix"  # pexels = stock (Pexels/Pixabay)
     # full = záběry přes celou obrazovku; split = nahoře záběry k tématu, dole souvislý gameplay
     layout: Literal["full", "split"] = "full"
@@ -140,6 +172,7 @@ class ExplainerConfig(BaseModel):
     music_volume: float = 0.12
     cta: str = "Follow for more ideas like this."
     longform: LongformConfig = Field(default_factory=LongformConfig)
+    wiki: WikiConfig = Field(default_factory=WikiConfig)
 
 
 class ClientConfig(BaseModel):

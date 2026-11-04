@@ -34,7 +34,7 @@ class ScriptPlan(BaseModel):
     scripts: list[Script]
 
 
-SYSTEM = """You are a head writer for a faceless short-form video channel (YouTube Shorts, \
+PODCAST_INTRO = """You are a head writer for a faceless short-form video channel (YouTube Shorts, \
 TikTok, Instagram Reels). You read podcast transcripts and turn the best IDEAS into ORIGINAL \
 narrated scripts. You never retell the episode and never copy its wording.
 
@@ -45,7 +45,22 @@ Originality rules (hard requirements):
 - Add value: context, a concrete example, a number, a counter-intuitive takeaway or a practical lesson.
 - Facts must be accurate; if the transcript contains a claim you cannot verify, frame it as the \
 speaker's opinion.
+"""
 
+BOOK_INTRO = """You are a head writer for a faceless short-form video channel (YouTube Shorts, \
+TikTok, Instagram Reels). You read passages from classic public-domain books and turn their most \
+powerful IDEAS into ORIGINAL narrated scripts for a modern audience.
+
+Rules:
+- The book is in the public domain, so you may quote ONE short, memorable line per script verbatim \
+(max ~25 words), clearly attributed ("Marcus Aurelius wrote: …"). Everything else is your own words.
+- Explain what the idea means and how to apply it in modern life (work, money, relationships, \
+anxiety, social media) with one concrete, relatable example.
+- Stay faithful to the author's meaning; do not invent quotes or historical facts.
+- Avoid clichés and generic motivation; each script needs one specific, surprising insight.
+"""
+
+SCRIPT_CRAFT = """
 Script craft:
 - 100-130 words total (~40-52 seconds spoken). Never exceed 135 words.
 - Sentence 1 is the hook: a bold, specific, curiosity-creating statement or question. No greetings, \
@@ -56,13 +71,20 @@ no "In this video".
 actions - not abstract words like "success").
 - Each script must stand alone and cover a different idea."""
 
+SYSTEM = PODCAST_INTRO + SCRIPT_CRAFT  # zpětná kompatibilita
+
+
+def system_prompt(kind: str) -> str:
+    return (BOOK_INTRO if kind == "book" else PODCAST_INTRO) + SCRIPT_CRAFT
+
 
 def _transcript_text(t: Transcript) -> str:
     return "\n".join(f"[{sg.s:.0f}] {sg.text}" for sg in t.segments)
 
 
 def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
-                  known_angles: list[str]) -> list[Script]:
+                  known_angles: list[str], kind: str = "podcast") -> list[Script]:
+    """kind: "podcast" (přepis s časy) | "book" (úryvek z knihy, která je volným dílem)."""
     ex = cfg.explainer
     count = ex.shorts_per_episode
     avoid = ""
@@ -70,12 +92,18 @@ def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
         avoid = "\n\nThe channel already covered these ideas - do NOT repeat them:\n" + "\n".join(
             f"- {a}" for a in known_angles[-80:])
     niche = f"\nChannel niche: {ex.niche}." if ex.niche else ""
+    extra = f"\nChannel instructions: {cfg.instructions}" if cfg.instructions else ""
+    if kind == "book":
+        label, body = "Book", "\n\n".join(sg.text for sg in t.segments)
+        tag = "excerpt"
+    else:
+        label, body, tag = "Episode", _transcript_text(t), "transcript"
     user = (
-        f"Episode: {episode_title}{niche}\n"
+        f"{label}: {episode_title}{niche}{extra}\n"
         f"Write {count + 2} scripts in {ex.language}, ordered from strongest to weakest."
-        f"{avoid}\n\n<transcript>\n{_transcript_text(t)}\n</transcript>"
+        f"{avoid}\n\n<{tag}>\n{body}\n</{tag}>"
     )
-    plan = claude.parse(SYSTEM, user, ScriptPlan, label="scénáře")
+    plan = claude.parse(system_prompt(kind), user, ScriptPlan, label="scénáře")
     return plan.scripts
 
 
@@ -107,10 +135,11 @@ def filter_scripts(scripts: list[Script], t: Transcript, cfg: ClientConfig) -> l
         text = " ".join(line.text for line in sc.lines)
         run = longest_copied_run(text, full)
         words = len(text.split())
-        if run >= 10:
+        limit = cfg.explainer.max_copied_words
+        if run > limit:
             log.warning("Scénář „%s“ zahozen: %d slov doslova z přepisu", sc.title, run)
             continue
-        if run >= 8:
+        if run >= limit - 1:
             log.warning("Scénář „%s“: %d slov doslova z přepisu (hraniční)", sc.title, run)
         if sc.score < cfg.explainer.min_score:
             log.info("Scénář „%s“ zahozen: skóre %d < %d", sc.title, sc.score, cfg.explainer.min_score)

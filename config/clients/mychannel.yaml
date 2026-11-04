@@ -36,6 +36,10 @@ explainer:
     weekday: 6              # neděle
     ideas: 6
     publish_time: "17:00"
+  wiki:                     # dlouhá videa (8–10 min) z článků Wikipedie → hodiny sledování pro YPP
+    enabled: true
+    weekdays: [2, 5]        # středa a sobota (neděle = kompilace)
+    topics: []              # vlastní fronta, např. ["Nintendo", "Theranos"]; prázdné = navrhne Claude
 
 subtitles:
   font: "DejaVu Sans"

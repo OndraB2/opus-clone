@@ -17,7 +17,7 @@ from clipper.config import ClientConfig, get_client, load_clients
 from clipper.db import (Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, kv_get, kv_set,
                         select, session, utcnow)
 from clipper.download import extract_audio, fetch_info, fetch_section, is_local, probe, video_dir
-from clipper.ingest import folder, youtube_rss
+from clipper.ingest import books, folder, youtube_rss
 from clipper.publish import upload_post
 from clipper.publish.schedule import next_slots
 from clipper.render import render_clip
@@ -34,7 +34,7 @@ MAX_ATTEMPTS = 3
 def poll_sources() -> int:
     new = 0
     for cfg in load_clients().values():
-        new += youtube_rss.poll(cfg) + folder.poll(cfg)
+        new += youtube_rss.poll(cfg) + folder.poll(cfg) + books.poll(cfg)
     return new
 
 
@@ -183,7 +183,8 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
             known = [c.payload.get("angle", "") for c in s.exec(
                 select(Clip).join(Video).where(Video.client == cfg.name, Clip.kind == ClipKind.SHORT,
                                                Clip.video_id != v.id))]
-        raw = write_scripts(t, cfg, v.title, [a for a in known if a])
+        kind = "book" if v.id.startswith("book:") else "podcast"
+        raw = write_scripts(t, cfg, v.title, [a for a in known if a], kind=kind)
         cache.write_text(ScriptPlan(scripts=raw).model_dump_json(indent=1))
     scripts = filter_scripts(raw, t, cfg)
     if not scripts:
@@ -192,7 +193,7 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
         for old in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status == ClipStatus.PLANNED)):
             s.delete(old)
         for i, sc in enumerate(scripts, 1):
-            payload = {**sc.model_dump(), "source_title": v.title, "source_url": public_source_url(v)}
+            payload = {**sc.model_dump(), "source_title": source_label(v), "source_url": public_source_url(v)}
             s.add(Clip(video_id=v.id, idx=i, kind=ClipKind.SHORT, start=sc.source_ts, end=sc.source_ts,
                        score=sc.score, hook_text=sc.lines[0].text, title=sc.title,
                        description=sc.description, hashtags_json=json.dumps(sc.hashtags, ensure_ascii=False),
@@ -207,9 +208,13 @@ def public_source_url(v: Video) -> str:
     """Odkaz na zdroj vhodný do popisku: stránka epizody / video; nikdy MP3 ani lokální cesta."""
     if v.page_url:
         return v.page_url
-    if v.id.startswith(("pod:", "file:")):
+    if v.id.startswith(("pod:", "file:", "book:")):
         return ""
     return v.source
+
+
+def source_label(v: Video) -> str:
+    return f"{v.title} (public domain)" if v.id.startswith("book:") else v.title
 
 
 def explainer_description(desc: str, sources: list[tuple[str, str]], credits: list[str],
@@ -239,7 +244,7 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
                       gameplay_hint=p.get("gameplay"))
         c.file_path = str(res.file)
         c.end = c.start + res.duration
-        c.description = explainer_description(p.get("description", ""), [(v.title, public_source_url(v))], res.credits,
+        c.description = explainer_description(p.get("description", ""), [(source_label(v), public_source_url(v))], res.credits,
                                               res.gameplay_credits)
         c.payload_json = json.dumps({**p, "voice": res.voice, "gameplay": res.gameplay_segment},
                                     ensure_ascii=False)
@@ -275,6 +280,31 @@ def maybe_build_longforms() -> None:
             _route_for_approval(clip, cfg)
             _save(clip)
             notify.send(f"🎬 {cfg.name}: long-form „{clip.title}“ ({clip.duration / 60:.1f} min) hotovo")
+
+
+def maybe_build_wiki() -> None:
+    """Ve vybrané dny (explainer.wiki.weekdays) vyrobí dlouhé video z článku Wikipedie."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from clipper.explainer.wiki import build_wiki_longform
+
+    for cfg in load_clients().values():
+        wc = cfg.explainer.wiki
+        if cfg.mode != "explainer" or not wc.enabled:
+            continue
+        if datetime.now(ZoneInfo(cfg.publish.timezone)).weekday() not in wc.weekdays:
+            continue
+        try:
+            clip = build_wiki_longform(cfg)
+        except Exception as e:  # noqa: BLE001
+            log.exception("Wiki long-form %s selhal", cfg.name)
+            notify.send(f"❌ {cfg.name}: wiki long-form selhal: {e}"[:600])
+            continue
+        if clip:
+            _route_for_approval(clip, cfg)
+            _save(clip)
+            notify.send(f"🎬 {cfg.name}: wiki long-form „{clip.title}“ ({clip.duration / 60:.1f} min) hotovo")
 
 
 def process_video(video_id: str, selector: str = "auto", force: bool = False) -> None:

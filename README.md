@@ -125,6 +125,15 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
 
   Hotové klipy a přepisy zůstávají. Lhůty jdou změnit v `.env` (`BROLL_KEEP_DAYS`, `SEARCH_CACHE_DAYS`, `REJECTED_KEEP_DAYS`).
 
+**Další zdroje obsahu:**
+- **Knihy, které jsou volným dílem** (`sources.books`, příklad `config/clients/stoic.yaml`): každý den se z Project Gutenberg vezme další část knihy (~3 500 slov) a Claude z ní napíše shorty. U volných děl smí scénář citovat jednu krátkou větu autora (`max_copied_words: 30`). Přepis se nedělá, Groq netřeba.
+- **Dlouhá videa z Wikipedie** (`explainer.wiki`): ve vybrané dny (výchozí středa a sobota) vznikne 8–10minutový dokument o firmě nebo zakladateli. Téma se bere z tvé fronty `wiki.topics`, jinak ho navrhne Claude. Fakta jsou jen z článku, text vlastními slovy. Popisek uvádí zdroj a licenci CC BY-SA 4.0.
+  ```bash
+  uv run clipper wiki -c mychannel                     # další téma
+  uv run clipper wiki -c mychannel --topic "Theranos"   # konkrétní článek
+  ```
+- **Úklid** maže i soubory videí publikovaných před víc než 30 dny (`PUBLISHED_KEEP_DAYS`). Na YouTube už jsou a záznam v databázi zůstává.
+
 **Pravidla, aby šel kanál monetizovat:**
 - Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.
 - Nepoužívá se audio ani video z podcastu a nenapodobuje se hlas hosta. Popisek uvádí zdroj nápadu („Idea inspired by…“) a AI hlas.

@@ -1,0 +1,56 @@
+# Druhý kanál „Marble Mind“: myšlenky z klasických knih (volná díla, Project Gutenberg) → shorty s AI hlasem.
+mode: explainer
+instructions: >-
+  Tone: calm, wise and direct, like a mentor. Connect each Stoic idea to a modern struggle
+  (anxiety, phones, career pressure, comparison, anger, discipline). No toxic positivity.
+
+sources:
+  books:
+    enabled: true
+    parts_per_day: 1          # 1 část denně → 4 shorty
+    words_per_part: 3500
+    items:                    # pořadí = pořadí zpracování; ID z gutenberg.org
+      - {gutenberg_id: 2680, title: "Meditations", author: "Marcus Aurelius", skip_parts: 2}  # 0–1 = úvod překladatele
+      - {gutenberg_id: 10661, title: "Discourses", author: "Epictetus"}
+      - {gutenberg_id: 64576, title: "Minor Dialogues", author: "Seneca"}
+      - {gutenberg_id: 45109, title: "The Enchiridion", author: "Epictetus"}
+  discover: {enabled: false}
+
+explainer:
+  language: English
+  niche: "stoicism, philosophy, mindset, self-discipline"
+  shorts_per_episode: 4
+  min_score: 65
+  max_copied_words: 30        # volné dílo → smí citovat jednu krátkou větu autora
+  tts_provider: openai
+  voices: ["onyx", "ash"]     # hlubší, klidné hlasy
+  voice_instructions: "Calm, deep, measured storyteller. Unhurried but not slow; pause briefly before the key insight."
+  background: stock           # záběry k tématu (Pixabay); Minecraft se ke stoicismu nehodí
+  layout: full
+  music_dir: assets/music
+  music_volume: 0.10
+  cta: "Follow Marble Mind for a Stoic idea every day."
+  longform:
+    enabled: true             # nedělní kompilace nejlepších myšlenek týdne
+    weekday: 6
+    ideas: 6
+    publish_time: "17:00"
+
+subtitles:
+  font: "DejaVu Sans"
+  size: 84
+  highlight: "#E8C27A"        # teplá zlatá místo žluté Distilled Ideas
+  uppercase: true
+  position_y: 0.62
+  max_words: 3
+
+approval: telegram
+
+publish:
+  enabled: false              # zapnout až po založení kanálu a profilu v Upload-Post
+  profile: "MarbleMind"       # název profilu v Upload-Post (Basic = až 5 profilů)
+  platforms: [youtube]
+  youtube_privacy: public
+  timezone: America/New_York
+  slots: ["07:00", "11:00", "15:00", "21:00"]
+  max_per_day: 4

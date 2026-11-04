@@ -82,7 +82,21 @@ def build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
             + "\n\n".join(ideas))
     script = claude.parse(SYSTEM, user, LongScript, label="long-form scénář")
 
-    # Zploštění na věty + index začátku každé kapitoly
+    sources = sorted({(c.payload.get("source_title", ""), c.payload.get("source_url", "")) for c in picked})
+    src_txt = "\n".join(f"• {t}" + (f" – {u}" if u and not u.endswith(".mp3") and ".mp3?" not in u else "")
+                        for t, u in sources if t)
+    clip = render_long(cfg, vid, script, "Ideas inspired by:\n" + src_txt if src_txt else "",
+                       score=max(c.score for c in picked))
+    with session() as s:
+        for c in picked:  # nápady použité v kompilaci už znovu nepoužívat
+            c.payload_json = json.dumps({**c.payload, "longform_id": vid})
+            s.add(c)
+        s.commit()
+    return clip
+
+
+def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: str, score: int) -> Clip:
+    """Společný render dlouhého videa: kapitoly → hlas → záběry 16:9 → popisek s kapitolami → klip."""
     lines: list[Line] = list(script.intro)
     chapter_starts = [("Intro", 0)]
     for ch in script.chapters:
@@ -102,23 +116,17 @@ def build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
                   landscape=True, seed=abs(hash(vid)) % 1000)
 
     chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
-    sources = sorted({(c.payload.get("source_title", ""), c.payload.get("source_url", "")) for c in picked})
-    src_txt = "\n".join(f"• {t}" + (f" – {u}" if u and not u.endswith(".mp3") and ".mp3?" not in u else "")
-                        for t, u in sources if t)
     credits = f"Stock footage: {', '.join(res.credits[:8])}" if res.credits else ""
     description = "\n\n".join(x for x in [
-        script.description, "Chapters:\n" + chapters, "Ideas inspired by:\n" + src_txt if src_txt else "",
+        script.description, "Chapters:\n" + chapters, sources_block,
         "\n".join(["Narration: AI voice. " + credits, *res.gameplay_credits])] if x)
 
     with session() as s:
         clip = Clip(video_id=vid, idx=1, kind=ClipKind.LONGFORM, start=0, end=res.duration,
-                    score=max(c.score for c in picked), title=script.title, description=description,
+                    score=score, title=script.title, description=description,
                     hashtags_json=json.dumps(script.hashtags), file_path=str(out),
                     payload_json=script.model_dump_json(), status=ClipStatus.RENDERED)
         s.add(clip)
-        for c in picked:  # nápady použité v kompilaci už znovu nepoužívat
-            c.payload_json = json.dumps({**c.payload, "longform_id": vid})
-            s.add(c)
         s.commit()
         s.refresh(clip)
     log.info("Long-form %s: %.0f s, %d kapitol", vid, res.duration, len(script.chapters))

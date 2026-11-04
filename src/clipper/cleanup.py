@@ -1,16 +1,18 @@
-"""Úklid disku: stará stock videa, zastaralé hledání, audio po přepisu a zamítnuté klipy.
+"""Úklid disku: stará stock videa, zastaralé hledání, audio po přepisu, zamítnuté klipy
+a soubory videí publikovaných před víc než `published_keep_days` dny (už jsou na YouTube).
 
-Hotové (schválené / publikované) klipy a přepisy se nemažou.
+Přepisy, scénáře a záznamy v databázi zůstávají.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from datetime import timedelta
 from pathlib import Path
 
 from clipper.config import get_settings
-from clipper.db import Clip, ClipStatus, Video, VideoStatus, select, session
+from clipper.db import Clip, ClipStatus, Post, PostStatus, Video, VideoStatus, select, session, utcnow
 from clipper.download import video_dir
 
 log = logging.getLogger(__name__)
@@ -47,6 +49,10 @@ def cleanup(dry_run: bool = False) -> dict:
         videos = list(ses.exec(select(Video).where(Video.status.not_in(
             [VideoStatus.DISCOVERED, VideoStatus.FAILED]))))
         rejected = list(ses.exec(select(Clip).where(Clip.status == ClipStatus.REJECTED, Clip.file_path != "")))
+        cutoff = utcnow() - timedelta(days=s.published_keep_days)
+        published = list(ses.exec(select(Clip).join(Post, Post.clip_id == Clip.id).where(
+            Clip.status == ClipStatus.PUBLISHED, Clip.file_path != "",
+            Post.status == PostStatus.PUBLISHED, Post.scheduled_at < cutoff)))
     for v in videos:
         d = video_dir(v.id)
         if not (d / "transcript.json").exists():
@@ -64,6 +70,18 @@ def cleanup(dry_run: bool = False) -> dict:
                     db_clip.file_path = ""
                     ses.add(db_clip)
                     ses.commit()
+
+    for c in published:
+        p = Path(c.file_path)
+        for f in (p, p.with_suffix(".voice.mp3"), p.with_suffix(".ass")):
+            if f.exists():
+                drop(f, f"publikováno před {s.published_keep_days}+ dny")
+        if not dry_run:
+            with session() as ses:
+                db_clip = ses.get(Clip, c.id)
+                db_clip.file_path = ""
+                ses.add(db_clip)
+                ses.commit()
 
     log.info("Úklid%s: %d souborů, %.1f GB", " (nanečisto)" if dry_run else "", stats["files"],
              stats["bytes"] / 1e9)
