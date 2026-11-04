@@ -1,4 +1,4 @@
-"""Záběry na pozadí: Pexels (podle klíčových slov z věty) nebo gameplay z vlastní složky."""
+"""Záběry na pozadí: stock (Pexels / Pixabay podle klíčových slov z věty) nebo gameplay z vlastní složky."""
 
 from __future__ import annotations
 
@@ -12,11 +12,26 @@ from pathlib import Path
 import httpx
 
 from clipper.config import ExplainerConfig, get_settings
+from clipper.db import kv_get, kv_set
 from clipper.download import VIDEO_EXTS, probe
 
 log = logging.getLogger(__name__)
 
 PEXELS_SEARCH = "https://api.pexels.com/v1/videos/search"
+PIXABAY_SEARCH = "https://pixabay.com/api/videos/"
+
+
+@dataclass
+class Stock:
+    """Kandidátní záběr ze stock knihovny."""
+
+    uid: str
+    duration: float
+    width: int
+    height: int
+    url: str
+    user: str
+    source: str  # "Pexels" | "Pixabay"
 
 
 @dataclass
@@ -28,13 +43,70 @@ class Shot:
     credit: str = ""  # autor na Pexels (do popisku)
 
 
+class GameplayTrack:
+    """Jeden souvislý úsek gameplaye pro celé video.
+
+    Úsek se vybere tak, aby se nepřekrýval s pasážemi použitými v dřívějších videích
+    (paměť v DB), a záběry z něj se berou postupně – obraz nikdy neskáče.
+    """
+
+    MAX_MEMORY = 300  # kolik použitých úseků na soubor si pamatovat
+
+    def __init__(self, files: list[Path], need: float, rng: random.Random) -> None:
+        self.rng = rng
+        lengths = {f: probe(f)["duration"] for f in files}
+        # Přednost má soubor s nejvíc nepoužitého času (náhodně mezi rovnocennými)
+        free = {f: lengths[f] - sum(e - s for s, e in self._used(f)) for f in files}
+        best = max(free.values())
+        self.path = rng.choice([f for f in files if free[f] >= best * 0.8])
+        self.length = lengths[self.path]
+        self.loop = self.length <= need + 1
+        self.cursor = 0.0 if self.loop else self._choose_start(need)
+        if not self.loop:
+            self._remember(self.cursor, self.cursor + need)
+        log.info("Gameplay: %s od %.0f s (%.0f s)", self.path.name, self.cursor, need)
+        # Kredit autora (licence CC BY apod.): první řádek souboru <název>.txt vedle videa
+        side = self.path.with_suffix(".txt")
+        self.credit = side.read_text(encoding="utf-8").strip().splitlines()[0] if side.exists() else ""
+
+    def _key(self, f: Path) -> str:
+        return f"gameplay_used:{f.name}"
+
+    def _used(self, f: Path) -> list[list[float]]:
+        return json.loads(kv_get(self._key(f), "[]") or "[]")
+
+    def _choose_start(self, need: float) -> float:
+        used = self._used(self.path)
+        if sum(e - s for s, e in used) > 0.85 * self.length:
+            log.info("Gameplay %s je skoro celý použitý → paměť se nuluje", self.path.name)
+            used = []
+            kv_set(self._key(self.path), "[]")
+        cands = [self.rng.uniform(0, self.length - need - 0.5) for _ in range(60)]
+
+        def overlap(c: float) -> float:
+            return sum(max(0.0, min(c + need, e) - max(c, s)) for s, e in used)
+        return min(cands, key=overlap)  # první kandidát bez překryvu, jinak nejmenší překryv
+
+    def _remember(self, s: float, e: float) -> None:
+        used = self._used(self.path) + [[round(s, 2), round(e, 2)]]
+        kv_set(self._key(self.path), json.dumps(used[-self.MAX_MEMORY:]))
+
+    def take(self, duration: float) -> Shot:
+        """Další kus gameplaye navazující na předchozí."""
+        offset = self.cursor % self.length if self.loop else self.cursor
+        self.cursor += duration
+        return Shot(self.path, offset, duration, loop=self.loop)
+
+
 @dataclass
 class BrollPicker:
     cfg: ExplainerConfig
     orientation: str  # "portrait" | "landscape"
     seed: int = 0
-    used: set[int] = field(default_factory=set)
-    credits: list[str] = field(default_factory=list)
+    total: float = 60.0  # délka celého videa (kolik gameplaye rezervovat)
+    used: set[str] = field(default_factory=set)
+    credits: list[str] = field(default_factory=list)  # autoři stock záběrů
+    gameplay_credits: list[str] = field(default_factory=list)  # povinné kredity gameplaye (celý řádek)
 
     def __post_init__(self) -> None:
         self.rng = random.Random(self.seed)
@@ -42,44 +114,56 @@ class BrollPicker:
         (self.cache / "search").mkdir(parents=True, exist_ok=True)
         gp = self.cfg.gameplay_dir
         self.gameplay = sorted(p for p in gp.glob("*") if p.suffix.lower() in VIDEO_EXTS) if gp.exists() else []
+        self._track: GameplayTrack | None = None
 
     # ------------------------------------------------------------ veřejné API
 
-    def shot(self, keywords: list[str], duration: float) -> Shot:
+    def gameplay_track(self) -> GameplayTrack | None:
+        if self._track is None and self.gameplay:
+            self._track = GameplayTrack(self.gameplay, self.total, self.rng)
+            if self._track.credit and self._track.credit not in self.gameplay_credits:
+                self.gameplay_credits.append(self._track.credit)
+        return self._track
+
+    def shot(self, keywords: list[str], duration: float, allow_gameplay: bool = True) -> Shot:
         mode = self.cfg.background
-        has_pexels = bool(get_settings().pexels_api_key)
-        want_gameplay = mode == "gameplay" or (mode == "mix" and self.rng.random() < self.cfg.gameplay_ratio)
-        if not want_gameplay and has_pexels:
-            for kw in keywords:
-                s = self._pexels(kw, duration)
-                if s:
-                    return s
-        if self.gameplay:
-            return self._gameplay(duration)
-        if has_pexels and want_gameplay:  # gameplay chtěný, ale složka prázdná → Pexels
-            for kw in keywords:
-                s = self._pexels(kw, duration)
-                if s:
-                    return s
-        log.warning("Žádný záběr pro %s (chybí PEXELS_API_KEY i gameplay) → barevné pozadí", keywords)
+        has_stock = bool(self._providers())
+        want_gameplay = allow_gameplay and (
+            mode == "gameplay" or (mode == "mix" and self.rng.random() < self.cfg.gameplay_ratio))
+        if not want_gameplay and has_stock:
+            s = self._stock(keywords, duration)
+            if s:
+                return s
+        if allow_gameplay and self.gameplay:
+            return self.gameplay_track().take(duration)
+        if has_stock and want_gameplay:  # gameplay chtěný, ale složka prázdná → stock
+            s = self._stock(keywords, duration)
+            if s:
+                return s
+        log.warning("Žádný záběr pro %s (chybí klíč Pexels/Pixabay i gameplay) → barevné pozadí", keywords)
         return Shot(None, 0.0, duration)
 
-    # ------------------------------------------------------------ gameplay
+    # ------------------------------------------------------------ stock záběry (Pexels, Pixabay)
 
-    def _gameplay(self, duration: float) -> Shot:
-        src = self.rng.choice(self.gameplay)
-        length = probe(src)["duration"]
-        if length <= duration + 1:
-            return Shot(src, 0.0, duration, loop=True)
-        return Shot(src, self.rng.uniform(0, length - duration - 0.5), duration)
+    def _providers(self) -> list[str]:
+        s = get_settings()
+        return [name for name, key in (("pexels", s.pexels_api_key), ("pixabay", s.pixabay_api_key)) if key]
 
-    # ------------------------------------------------------------ Pexels
-
-    def _search(self, query: str) -> list[dict]:
-        key = hashlib.sha1(f"{query}|{self.orientation}".encode()).hexdigest()[:16]
+    def _cached_search(self, provider: str, query: str, fetch) -> list[Stock]:
+        """Výsledky hledání se cachují (Pixabay to vyžaduje min. na 24 h)."""
+        key = hashlib.sha1(f"{provider}|{query}|{self.orientation}".encode()).hexdigest()[:16]
         cache = self.cache / "search" / f"{key}.json"
         if cache.exists():
-            return json.loads(cache.read_text())
+            return [Stock(**x) for x in json.loads(cache.read_text())]
+        try:
+            items = fetch(query)
+        except httpx.HTTPError as e:
+            log.warning("%s hledání '%s' selhalo: %s", provider, query, e)
+            return []
+        cache.write_text(json.dumps([x.__dict__ for x in items]))
+        return items
+
+    def _search_pexels(self, query: str) -> list[Stock]:
         r = httpx.get(PEXELS_SEARCH, headers={"Authorization": get_settings().pexels_api_key},
                       params={"query": query, "orientation": self.orientation, "size": "medium",
                               "per_page": 20}, timeout=30)
@@ -87,48 +171,70 @@ class BrollPicker:
             log.warning("Pexels: překročen limit požadavků")
             return []
         r.raise_for_status()
-        videos = r.json().get("videos", [])
-        cache.write_text(json.dumps(videos))
-        return videos
+        out = []
+        for v in r.json().get("videos", []):
+            files = [f for f in v.get("video_files", []) if f.get("file_type") == "video/mp4"
+                     and f.get("width") and f.get("height")]
+            good = [f for f in files if min(f["width"], f["height"]) >= 1080] or files
+            if not good:
+                continue
+            f = min(good, key=lambda f: abs(min(f["width"], f["height"]) - 1080))
+            out.append(Stock(f"pexels_{v['id']}_{f['id']}", float(v.get("duration", 0)), f["width"],
+                             f["height"], f["link"], (v.get("user") or {}).get("name", ""), "Pexels"))
+        return out
 
-    def _best_file(self, video: dict) -> dict | None:
-        """Soubor s rozlišením nejblíž cílovým 1080 px na kratší straně (mp4)."""
-        files = [f for f in video.get("video_files", []) if f.get("file_type") == "video/mp4"
-                 and f.get("width") and f.get("height")]
-        good = [f for f in files if min(f["width"], f["height"]) >= 1080]
-        pool = good or files
-        if not pool:
-            return None
-        return min(pool, key=lambda f: abs(min(f["width"], f["height"]) - 1080))
+    def _search_pixabay(self, query: str) -> list[Stock]:
+        r = httpx.get(PIXABAY_SEARCH, params={"key": get_settings().pixabay_api_key, "q": query[:100],
+                                              "video_type": "film", "safesearch": "true", "per_page": 30},
+                      timeout=30)
+        if r.status_code == 429:
+            log.warning("Pixabay: překročen limit požadavků")
+            return []
+        r.raise_for_status()
+        out = []
+        for h in r.json().get("hits", []):
+            vids = [v for v in (h.get("videos") or {}).values() if v.get("url") and v.get("width")]
+            good = [v for v in vids if min(v["width"], v["height"]) >= 1080] or vids
+            if not good:
+                continue
+            v = min(good, key=lambda v: abs(min(v["width"], v["height"]) - 1080))
+            out.append(Stock(f"pixabay_{h['id']}_{v['width']}", float(h.get("duration", 0)), v["width"],
+                             v["height"], v["url"], h.get("user", ""), "Pixabay"))
+        return out
 
-    def _pexels(self, query: str, duration: float) -> Shot | None:
-        try:
-            videos = self._search(query)
-        except httpx.HTTPError as e:
-            log.warning("Pexels hledání '%s' selhalo: %s", query, e)
-            return None
+    def _stock(self, keywords: list[str], duration: float) -> Shot | None:
         portrait = self.orientation == "portrait"
-        candidates = [v for v in videos if v["id"] not in self.used
-                      and (v["height"] > v["width"]) == portrait and v.get("duration", 0) >= 3]
-        if not candidates:
-            return None
-        # Přednost mají dost dlouhé záběry; mírná náhodnost proti opakování stejných videí
-        long_enough = [v for v in candidates if v["duration"] >= duration + 0.5]
-        v = self.rng.choice((long_enough or candidates)[:6])
-        f = self._best_file(v)
-        if not f:
-            return None
-        path = self.cache / f"pexels_{v['id']}_{f['id']}.mp4"
-        if not path.exists():
-            with httpx.stream("GET", f["link"], follow_redirects=True, timeout=120) as r:
-                r.raise_for_status()
-                with path.open("wb") as fh:
-                    for chunk in r.iter_bytes():
-                        fh.write(chunk)
-        self.used.add(v["id"])
-        name = (v.get("user") or {}).get("name", "")
-        if name and name not in self.credits:
-            self.credits.append(name)
-        loop = v["duration"] < duration + 0.5
-        offset = 0.0 if loop else self.rng.uniform(0, max(0.0, v["duration"] - duration - 0.5))
-        return Shot(path, offset, duration, loop=loop, credit=name)
+        fetchers = {"pexels": self._search_pexels, "pixabay": self._search_pixabay}
+        for kw in keywords:
+            pool: list[Stock] = []
+            for prov in self._providers():
+                pool += self._cached_search(prov, kw, fetchers[prov])
+            pool = [c for c in pool if c.uid not in self.used and c.duration >= 3]
+            if not pool:
+                continue
+            # Přednost: správná orientace (Pixabay má hlavně videa na šířku – ta se jinak ořežou na střed),
+            # pak dost dlouhé záběry; mírná náhodnost proti opakování stejných videí
+            same = [c for c in pool if (c.height > c.width) == portrait]
+            pool = same or pool
+            long_enough = [c for c in pool if c.duration >= duration + 0.5]
+            c = self.rng.choice((long_enough or pool)[:6])
+            path = self.cache / f"{c.uid}.mp4"
+            if not path.exists():
+                try:
+                    with httpx.stream("GET", c.url, follow_redirects=True, timeout=120) as r:
+                        r.raise_for_status()
+                        with path.open("wb") as fh:
+                            for chunk in r.iter_bytes():
+                                fh.write(chunk)
+                except httpx.HTTPError as e:
+                    log.warning("Stažení záběru %s selhalo: %s", c.uid, e)
+                    path.unlink(missing_ok=True)
+                    continue
+            self.used.add(c.uid)
+            credit = f"{c.user} ({c.source})" if c.user else c.source
+            if credit not in self.credits:
+                self.credits.append(credit)
+            loop = c.duration < duration + 0.5
+            offset = 0.0 if loop else self.rng.uniform(0, max(0.0, c.duration - duration - 0.5))
+            return Shot(path, offset, duration, loop=loop, credit=credit)
+        return None

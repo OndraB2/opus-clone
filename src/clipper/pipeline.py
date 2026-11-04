@@ -187,10 +187,15 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
     log.info("%s: %d scénářů", v.id, len(scripts))
 
 
-def explainer_description(desc: str, sources: list[tuple[str, str]], credits: list[str]) -> str:
-    """Popisek s uvedením zdroje nápadu a AI hlasu (transparentnost + pravidla platforem)."""
+def explainer_description(desc: str, sources: list[tuple[str, str]], credits: list[str],
+                          gameplay_credits: list[str] | None = None) -> str:
+    """Popisek s uvedením zdroje nápadu a AI hlasu (transparentnost + pravidla platforem).
+
+    Kredity gameplaye vyžaduje licence (CC BY), proto se nikdy nezkracují.
+    """
     src = "\n".join(f"Idea inspired by: {t} – {u}" for t, u in sources if u and not u.startswith("/"))
-    foot = "Narration: AI voice." + (f" Footage: Pexels ({', '.join(credits[:6])})." if credits else "")
+    foot = "Narration: AI voice." + (f" Stock footage: {', '.join(credits[:6])}." if credits else "")
+    foot = "\n".join([foot, *(gameplay_credits or [])])
     return "\n\n".join(x for x in [desc, src, foot] if x)
 
 
@@ -208,7 +213,8 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0)
         c.file_path = str(res.file)
         c.end = c.start + res.duration
-        c.description = explainer_description(p.get("description", ""), [(v.title, v.source)], res.credits)
+        c.description = explainer_description(p.get("description", ""), [(v.title, v.source)], res.credits,
+                                              res.gameplay_credits)
         c.payload_json = json.dumps({**p, "voice": res.voice}, ensure_ascii=False)
         c.status = ClipStatus.RENDERED
         _route_for_approval(c, cfg)

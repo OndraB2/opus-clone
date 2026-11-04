@@ -102,3 +102,74 @@ def test_db_migration_adds_columns(tmp_path, monkeypatch):
     _migrate(create_engine(f"sqlite:///{db}"))
     cols = {r[1] for r in sqlite3.connect(db).execute("PRAGMA table_info(clip)")}
     assert {"kind", "payload_json"} <= cols
+
+
+def _fake_gameplay(tmp_path, seconds=120):
+    import subprocess
+    d = tmp_path / "gameplay"
+    d.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=s=64x64:r=10:d={seconds}",
+                    "-c:v", "libx264", "-preset", "ultrafast", str(d / "g.mp4")], check=True)
+    return d
+
+
+def _fresh_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    import clipper.db as db
+    from clipper.config import get_settings
+    get_settings.cache_clear()
+    db._engine = None
+
+
+def test_gameplay_track_is_continuous_and_remembers_usage(tmp_path, monkeypatch):
+    import random
+
+    from clipper.explainer.broll import GameplayTrack
+    _fresh_settings(tmp_path, monkeypatch)
+    files = sorted(_fake_gameplay(tmp_path).glob("*.mp4"))
+    t1 = GameplayTrack(files, need=30, rng=random.Random(1))
+    a, b = t1.take(4.0), t1.take(3.5)
+    assert b.offset == a.offset + 4.0 and not a.loop  # navazuje, žádný skok
+    # Další videa dostanou jiné, nepřekrývající se úseky
+    starts = [t1.cursor - 7.5] + [GameplayTrack(files, need=30, rng=random.Random(s)).cursor for s in (2, 3)]
+    for i, x in enumerate(starts):
+        for y in starts[i + 1:]:
+            assert abs(x - y) >= 30, starts
+
+
+def test_gameplay_mode_uses_one_continuous_shot(tmp_path, monkeypatch):
+    from clipper.explainer.broll import BrollPicker
+    _fresh_settings(tmp_path, monkeypatch)
+    gp = _fake_gameplay(tmp_path)
+    picker = BrollPicker(ExplainerConfig(background="mix", gameplay_ratio=1.0, gameplay_dir=gp), "portrait",
+                         total=20)
+    shots = _plan_shots(picker, [["a"], ["b"], ["c"]], [(0, 5), (5, 9), (9, 20)])
+    offs = [(s.offset, e - st) for s, st, e in shots]
+    assert all(abs(o2 - (o1 + d1)) < 1e-6 for (o1, d1), (o2, _) in zip(offs, offs[1:]))  # mix navazuje
+
+
+def test_pixabay_stock_prefers_matching_orientation(tmp_path, monkeypatch):
+    import httpx
+
+    from clipper.explainer import broll
+    _fresh_settings(tmp_path, monkeypatch)
+    monkeypatch.setenv("PIXABAY_API_KEY", "k")
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    from clipper.config import get_settings
+    get_settings.cache_clear()
+
+    def vids(w, h):
+        return {"large": {"url": "", "width": 0, "height": 0},
+                "medium": {"url": f"https://cdn/{w}x{h}.mp4", "width": w, "height": h}}
+    payload = {"hits": [
+        {"id": 1, "duration": 20, "user": "Wide", "videos": vids(1920, 1080)},
+        {"id": 2, "duration": 20, "user": "Tall", "videos": vids(1080, 1920)},
+    ]}
+    monkeypatch.setattr(broll.httpx, "get", lambda *a, **k: httpx.Response(
+        200, json=payload, request=httpx.Request("GET", "https://pixabay.com/api/videos/")))
+    picker = broll.BrollPicker(ExplainerConfig(background="pexels", gameplay_dir=tmp_path / "none"), "portrait")
+    (picker.cache / "pixabay_2_1080.mp4").write_bytes(b"x")  # už stažené → bez sítě
+    shot = picker.shot(["ocean waves"], 4.0)
+    assert shot.path.name == "pixabay_2_1080.mp4"
+    assert picker.credits == ["Tall (Pixabay)"]
+    get_settings.cache_clear()

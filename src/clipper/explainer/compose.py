@@ -14,6 +14,10 @@ log = logging.getLogger(__name__)
 
 FPS = 30
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac"}
+# Výstup explicitně progresivní + BT.709: s "neznámým" pořadím půlsnímků některé přehrávače
+# (VLC, GStreamer) zapnou deinterlace a slévají sousední snímky → na střihu titulků „dvojitý“ text.
+VIDEO_FLAGS = ["-field_order", "progressive", "-color_range", "tv", "-colorspace", "bt709",
+               "-color_primaries", "bt709", "-color_trc", "bt709"]
 
 
 def _run(cmd: list[str], cwd: Path | None = None) -> None:
@@ -43,10 +47,15 @@ def _segment(shot: Shot, frames: int, width: int, height: int, out: Path) -> Non
 
 
 def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out: Path,
-            width: int, height: int, music: Path | None, music_volume: float) -> Path:
-    """shots: [(záběr, start, end)] v sekundách hlasu, souvisle od 0 do konce hlasu."""
+            width: int, height: int, music: Path | None, music_volume: float,
+            bottom: Shot | None = None) -> Path:
+    """shots: [(záběr, start, end)] v sekundách hlasu, souvisle od 0 do konce hlasu.
+
+    bottom: split-screen – záběry vyplní horní polovinu, `bottom` (souvislý gameplay) dolní.
+    """
     work = out.parent / f".work_{out.stem}"
     work.mkdir(parents=True, exist_ok=True)
+    top_h = height // 2 if bottom else height
     try:
         segs = []
         for i, (shot, start, end) in enumerate(shots):
@@ -54,26 +63,35 @@ def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out:
             if frames <= 0:
                 continue
             seg = work / f"seg_{i:03d}.mp4"
-            _segment(shot, frames, width, height, seg)
+            _segment(shot, frames, width, top_h, seg)
             segs.append(seg)
+        if bottom:
+            _segment(bottom, round(shots[-1][2] * FPS), width, height - top_h, work / "bottom.mp4")
         (work / "list.txt").write_text("".join(f"file '{s.name}'\n" for s in segs))
         _run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "list.txt",
               "-c", "copy", "video.mp4"], cwd=work)
 
         shutil.copy(ass, work / "subs.ass")
         total = shots[-1][2]
-        inputs = ["-i", "video.mp4", "-i", str(voice.resolve())]
+        inputs = ["-i", "video.mp4"]
+        if bottom:
+            inputs += ["-i", "bottom.mp4"]
+            video = "[0:v][1:v]vstack=inputs=2[stk];[stk]ass=subs.ass[v]"
+        else:
+            video = "[0:v]ass=subs.ass[v]"
+        vi = 2 if bottom else 1  # index vstupu s hlasem
+        inputs += ["-i", str(voice.resolve())]
         if music:
             inputs += ["-stream_loop", "-1", "-i", str(music.resolve())]
-            audio = (f"[1:a]aresample=48000[vo];[2:a]aresample=48000,volume={music_volume}[mu];"
+            audio = (f"[{vi}:a]aresample=48000[vo];[{vi + 1}:a]aresample=48000,volume={music_volume}[mu];"
                      f"[vo][mu]amix=inputs=2:duration=first:dropout_transition=0,"
                      f"loudnorm=I=-14:TP=-1.5:LRA=11[a]")
         else:
-            audio = "[1:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+            audio = f"[{vi}:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
         _run(["ffmpeg", "-y", "-v", "error", *inputs,
-              "-filter_complex", f"[0:v]ass=subs.ass[v];{audio}",
+              "-filter_complex", f"{video};{audio}",
               "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", *VIDEO_FLAGS,
               "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart",
               str(out.resolve())], cwd=work)
     finally:

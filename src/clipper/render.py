@@ -14,6 +14,10 @@ from clipper.transcribe import Word
 log = logging.getLogger(__name__)
 
 OUT_W, OUT_H = 1080, 1920
+# Výstup explicitně progresivní + BT.709: s "neznámým" pořadím půlsnímků některé přehrávače
+# (VLC, GStreamer) zapnou deinterlace a slévají sousední snímky → na střihu titulků „dvojitý“ text.
+VIDEO_FLAGS = ["-field_order", "progressive", "-color_range", "tv", "-colorspace", "bt709",
+               "-color_primaries", "bt709", "-color_trc", "bt709"]
 
 
 def _video_filter(layout: Layout) -> str:
@@ -55,7 +59,7 @@ def render_clip(src: Path, src_offset: float, clip_start: float, clip_end: float
         "-filter_complex", ";".join(graph),
         "-map", last, "-map", "0:a:0?",
         "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", *VIDEO_FLAGS,
         "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
         "-movflags", "+faststart", str(out_path.resolve()),
     ]

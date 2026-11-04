@@ -75,11 +75,11 @@ docker compose exec clipper clipper status
 
 ## Explainer režim: vlastní videa s AI hlasem (monetizovatelné)
 
-Místo stříhání cizích videí se z epizody vezme jen **myšlenka**. Claude k ní napíše **původní anglický scénář**, AI hlas ho namluví a pod něj se dají záběry z Pexels nebo gameplay. Jednou týdně se z nejlepších nápadů složí **dlouhé video 16:9** s kapitolami.
+Místo stříhání cizích videí se z epizody vezme jen **myšlenka**. Claude k ní napíše **původní anglický scénář**, AI hlas ho namluví a pod něj se dají stock záběry (Pexels nebo Pixabay) nebo gameplay. Jednou týdně se z nejlepších nápadů složí **dlouhé video 16:9** s kapitolami.
 
 ```
 epizoda → přepis (Groq) → Claude: nápady + původní scénáře → kontrola originality
-        → hlas (OpenAI / ElevenLabs / Piper) → časování vět → záběry (Pexels / gameplay)
+        → hlas (OpenAI / ElevenLabs / Piper) → časování vět → záběry (Pexels / Pixabay / gameplay)
         → 1080×1920 + karaoke titulky + titulek s hookem + hudba → schválení → publikace
 týdně:  nejlepší nápady → long-form scénář → 1920×1080 + kapitoly → YouTube
 ```
@@ -90,7 +90,7 @@ uv run clipper explain "<URL epizody>" -c mychannel    # shorty z jedné epizody
 uv run clipper longform -c mychannel                   # týdenní dlouhé video (jinak automaticky ve workeru)
 ```
 
-Konfigurace je v `config/clients/mychannel.yaml` (`mode: explainer`). Klíče: `OPENAI_API_KEY` (hlas), `PEXELS_API_KEY` (záběry, zdarma). Bez nich se použije Piper a gameplay z `assets/gameplay/`.
+Konfigurace je v `config/clients/mychannel.yaml` (`mode: explainer`). Klíče: `OPENAI_API_KEY` (hlas), `PIXABAY_API_KEY` nebo `PEXELS_API_KEY` (záběry, zdarma; Pexels občas pozastavuje vydávání klíčů, použít jde i oba). Bez nich se použije Piper a gameplay z `assets/gameplay/`.
 
 **Automatické hledání zdrojů (`sources.discover`):** zdroje nemusíš vybírat ručně. Worker každých 6 hodin:
 1. načte top podcasty v kategoriích (žebříčky Apple Podcasts, nebo trending z Podcast Index),
@@ -104,6 +104,15 @@ Audio se stahuje přímo z RSS podcastu, takže na serveru nevadí blokování Y
 uv run clipper discover -c mychannel --dry   # ukáže, co by vybral, nic nepřidá
 uv run clipper discover -c mychannel         # přidá do fronty (v rámci denního limitu)
 ```
+
+**Gameplay na pozadí (`assets/gameplay/`):**
+- Každé video dostane **jeden souvislý úsek**, obraz nikdy neskáče.
+- Systém si v DB pamatuje použité pasáže, takže se mezi videi neopakují. Když je soubor skoro celý použitý, paměť se vynuluje.
+- `background: gameplay`: gameplay přes celé video.
+- `background: mix`: střídá se se stock záběry a gameplay při každém návratu plynule navazuje.
+- `layout: split`: nahoře záběry k tématu, dole souvislý gameplay, titulky na švu.
+
+Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye se zahazuje.
 
 **Pravidla, aby šel kanál monetizovat:**
 - Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.

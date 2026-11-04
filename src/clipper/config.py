@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str | None = None
     elevenlabs_model: str = "eleven_multilingual_v2"
     pexels_api_key: str | None = None
+    pixabay_api_key: str | None = None
     podcastindex_key: str | None = None
     podcastindex_secret: str | None = None
 
@@ -124,7 +125,9 @@ class ExplainerConfig(BaseModel):
     voice_instructions: str = (
         "Confident, energetic storyteller. Natural pace, clear emphasis on key words, "
         "no exaggerated hype.")
-    background: Literal["pexels", "gameplay", "mix"] = "mix"
+    background: Literal["pexels", "stock", "gameplay", "mix"] = "mix"  # pexels = stock (Pexels/Pixabay)
+    # full = záběry přes celou obrazovku; split = nahoře záběry k tématu, dole souvislý gameplay
+    layout: Literal["full", "split"] = "full"
     gameplay_dir: Path = Path("assets/gameplay")
     gameplay_ratio: float = 0.3  # v režimu mix: podíl segmentů s gameplayem
     music_dir: Path | None = Path("assets/music")

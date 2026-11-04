@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from clipper.config import ClientConfig, SubtitleStyle
@@ -26,10 +26,11 @@ class Produced:
     voice: str
     credits: list[str]
     line_times: list[tuple[float, float]]
+    gameplay_credits: list[str] = field(default_factory=list)
 
 
-def _plan_shots(picker: BrollPicker, broll: list[list[str]],
-                times: list[tuple[float, float]]) -> list[tuple[Shot, float, float]]:
+def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[float, float]],
+                allow_gameplay: bool = True) -> list[tuple[Shot, float, float]]:
     out = []
     for kws, (start, end) in zip(broll, times):
         span = end - start
@@ -38,7 +39,7 @@ def _plan_shots(picker: BrollPicker, broll: list[list[str]],
         for k in range(n):
             s, e = start + k * step, start + (k + 1) * step
             rotated = kws[k % len(kws):] + kws[:k % len(kws)] if kws else []
-            out.append((picker.shot(rotated, e - s), s, e))
+            out.append((picker.shot(rotated, e - s, allow_gameplay=allow_gameplay), s, e))
     return out
 
 
@@ -56,15 +57,30 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     words = narration_words(voice)
     times = align_lines(lines, words, total)
 
-    picker = BrollPicker(ex, "landscape" if landscape else "portrait", seed=seed)
-    shots = _plan_shots(picker, broll, times)
+    picker = BrollPicker(ex, "landscape" if landscape else "portrait", seed=seed, total=total)
+    layout = "split" if ex.layout == "split" and not landscape else "full"
+    if layout == "split" and not picker.gameplay:
+        log.warning("layout: split potřebuje gameplay v %s → celá obrazovka", ex.gameplay_dir)
+        layout = "full"
+    bottom = None
+    if layout == "split":
+        # nahoře záběry k větám (bez gameplaye), dole jeden souvislý kus gameplaye
+        shots = _plan_shots(picker, broll, times, allow_gameplay=False)
+        bottom = picker.gameplay_track().take(total)
+    elif ex.background == "gameplay" and picker.gameplay:
+        shots = [(picker.gameplay_track().take(total), 0.0, total)]  # souvislý gameplay, žádné skoky
+    else:
+        shots = _plan_shots(picker, broll, times)  # mix: gameplay úseky na sebe navazují
 
     style = cfg.subtitles
+    if layout == "split":  # titulky na švu mezi polovinami
+        style = SubtitleStyle(**{**style.model_dump(), "position_y": 0.5})
     if landscape:
         style = SubtitleStyle(**{**style.model_dump(), "size": 62, "position_y": 0.86,
                                  "max_words": 6, "max_chars": 42, "uppercase": False})
     extra = [title_event(title, 0.0, min(2.8, times[0][1] + 0.5), style, width, height)] if title else []
     ass = write_ass(out.with_suffix(".ass"), words, 0.0, total, style,
                     width=width, height=height, extra_events=extra)
-    compose(shots, voice, ass, out, width, height, pick_music(ex.music_dir, seed), ex.music_volume)
-    return Produced(out, total, voice_name, picker.credits, times)
+    compose(shots, voice, ass, out, width, height, pick_music(ex.music_dir, seed), ex.music_volume,
+            bottom=bottom)
+    return Produced(out, total, voice_name, picker.credits, times, picker.gameplay_credits)

@@ -24,7 +24,8 @@ explainer:
   min_score: 65
   tts_provider: openai      # openai | elevenlabs | piper (zdarma, offline)
   voices: []                # prázdné = výchozí (openai: onyx, nova, ash) – rotují se
-  background: mix           # pexels | gameplay | mix
+  background: mix           # stock (Pexels/Pixabay) | gameplay | mix (gameplay = jeden souvislý úsek, mix = navazující)
+  layout: full              # full | split (nahoře záběry k tématu, dole souvislý gameplay)
   gameplay_dir: assets/gameplay
   gameplay_ratio: 0.3
   music_dir: assets/music   # volitelně: royalty-free hudba (YouTube Audio Library)

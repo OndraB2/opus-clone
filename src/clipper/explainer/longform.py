@@ -104,10 +104,10 @@ def build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
     chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
     sources = sorted({(c.payload.get("source_title", ""), c.payload.get("source_url", "")) for c in picked})
     src_txt = "\n".join(f"• {t} – {u}" for t, u in sources if u)
-    credits = f"Footage: Pexels ({', '.join(res.credits[:8])})" if res.credits else ""
+    credits = f"Stock footage: {', '.join(res.credits[:8])}" if res.credits else ""
     description = "\n\n".join(x for x in [
         script.description, "Chapters:\n" + chapters, "Ideas inspired by:\n" + src_txt if src_txt else "",
-        "Narration: AI voice. " + credits] if x)
+        "\n".join(["Narration: AI voice. " + credits, *res.gameplay_credits])] if x)
 
     with session() as s:
         clip = Clip(video_id=vid, idx=1, kind=ClipKind.LONGFORM, start=0, end=res.duration,
