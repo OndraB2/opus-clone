@@ -173,3 +173,77 @@ def test_pixabay_stock_prefers_matching_orientation(tmp_path, monkeypatch):
     assert shot.path.name == "pixabay_2_1080.mp4"
     assert picker.credits == ["Tall (Pixabay)"]
     get_settings.cache_clear()
+
+
+def _pixabay_mock(monkeypatch, hits):
+    import httpx
+
+    from clipper.explainer import broll
+    monkeypatch.setenv("PIXABAY_API_KEY", "k")
+    from clipper.config import get_settings
+    get_settings.cache_clear()
+    payload = {"hits": [{"id": i, "duration": 20, "user": f"U{i}",
+                         "videos": {"medium": {"url": f"https://cdn/{i}.mp4", "width": 1080, "height": 1920}}}
+                        for i in hits]}
+    monkeypatch.setattr(broll.httpx, "get", lambda *a, **k: httpx.Response(
+        200, json=payload, request=httpx.Request("GET", "https://pixabay.com/api/videos/")))
+    return broll
+
+
+def test_stock_memory_avoids_reuse_across_videos(tmp_path, monkeypatch):
+    broll = _pixabay_mock(monkeypatch, [1, 2])
+    cfg = ExplainerConfig(background="stock", gameplay_dir=tmp_path / "none")
+    first = broll.BrollPicker(cfg, "portrait", seed=0)
+    for i in (1, 2):
+        (first.cache / f"pixabay_{i}_1080.mp4").write_bytes(b"x")
+    a = first.shot(["kw"], 4.0).path.name
+    # nové video (nová instance → paměť z DB): stejný záběr nedostane, dokud je jiný k dispozici
+    for seed in range(5):
+        b = broll.BrollPicker(cfg, "portrait", seed=seed).shot(["kw"], 4.0).path.name
+        assert b != a
+        a = b  # i tenhle je teď „nedávno použitý“ → další video vezme ten druhý
+
+
+def test_mix_reserves_only_used_gameplay_and_rerender_reuses_segment(tmp_path, monkeypatch):
+    import json
+
+    from clipper.db import kv_get
+    from clipper.explainer.broll import BrollPicker
+    gp = _fake_gameplay(tmp_path)
+    _pixabay_mock(monkeypatch, list(range(1, 21)))
+    cfg = ExplainerConfig(background="mix", gameplay_ratio=0.5, gameplay_dir=gp)
+    picker = BrollPicker(cfg, "portrait", seed=3, total=40)
+    for i in range(1, 21):
+        (picker.cache / f"pixabay_{i}_1080.mp4").write_bytes(b"x")
+    shots = _plan_shots(picker, [["a"]] * 8, [(i * 5.0, i * 5.0 + 5) for i in range(8)])
+    used_gp = sum(e - s for sh, s, e in shots if sh.path and sh.path.parent == gp)
+    mem = json.loads(kv_get("gameplay_used:g.mp4"))
+    assert 0 < used_gp < 40  # část záběrů je stock
+    assert len(mem) == 1 and abs((mem[0][1] - mem[0][0]) - used_gp) < 0.05  # rezervace = skutečná spotřeba
+    # přerenderování s uloženým úsekem: stejné místo a žádná nová rezervace
+    seg = picker.gameplay_segment
+    again = BrollPicker(cfg, "portrait", seed=3, total=40, gameplay_hint=seg)
+    shots2 = _plan_shots(again, [["a"]] * 8, [(i * 5.0, i * 5.0 + 5) for i in range(8)])
+    first_gp = next(sh for sh, _, _ in shots2 if sh.path and sh.path.parent == gp)
+    assert abs(first_gp.offset - seg["start"]) < 1e-6
+    assert len(json.loads(kv_get("gameplay_used:g.mp4"))) == 1
+
+
+def test_cleanup_removes_only_stale_files(tmp_path):
+    import os
+    import time
+
+    from clipper.cleanup import cleanup
+    from clipper.config import get_settings
+    broll_dir = get_settings().data_dir / "broll"
+    (broll_dir / "search").mkdir(parents=True)
+    old, fresh = broll_dir / "old.mp4", broll_dir / "fresh.mp4"
+    stale_search = broll_dir / "search" / "q.json"
+    for f in (old, fresh, stale_search):
+        f.write_bytes(b"x" * 10)
+    past = time.time() - 40 * 86400
+    os.utime(old, (past, past))
+    os.utime(stale_search, (past, past))
+    assert cleanup(dry_run=True)["files"] == 2 and old.exists()
+    cleanup()
+    assert not old.exists() and not stale_search.exists() and fresh.exists()

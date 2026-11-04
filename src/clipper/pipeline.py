@@ -139,10 +139,26 @@ def _step_render(v: Video, cfg: ClientConfig) -> None:
     notify.send(f"🎬 {cfg.name}: {len(clips)} klipů z „{v.title}“ hotovo")
 
 
+def _with_tg(c: Clip, tg: dict) -> None:
+    """Uloží ke klipu odkaz na zprávu v Telegramu (pro průběžné úpravy stavu)."""
+    c.payload_json = json.dumps({**c.payload, "tg": tg}, ensure_ascii=False)
+
+
+def _when(at, cfg: ClientConfig) -> str:
+    from zoneinfo import ZoneInfo
+
+    tz = cfg.publish.timezone
+    local = at.astimezone(ZoneInfo(tz))
+    prague = at.astimezone(ZoneInfo("Europe/Prague"))
+    return f"{local:%a %-d. %-m. %H:%M} ({tz.split('/')[-1].replace('_', ' ')}) = {prague:%H:%M} Praha"
+
+
 def _route_for_approval(c: Clip, cfg: ClientConfig) -> None:
     if cfg.approval == "telegram":
         caption = f"{cfg.name} #{c.id} ({c.duration:.0f} s, skóre {c.score})\n{c.title}\n{' '.join(c.hashtags)}"
-        if notify.send_for_approval(c.id, Path(c.file_path), caption):
+        tg = notify.send_for_approval(c.id, Path(c.file_path), caption)
+        if tg:
+            _with_tg(c, tg)
             c.status = ClipStatus.AWAITING_APPROVAL
             return
         log.warning("Approval přes Telegram nastaven, ale Telegram chybí → klip čeká (clipper approve %s)", c.id)
@@ -176,7 +192,7 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
         for old in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status == ClipStatus.PLANNED)):
             s.delete(old)
         for i, sc in enumerate(scripts, 1):
-            payload = {**sc.model_dump(), "source_title": v.title, "source_url": v.source}
+            payload = {**sc.model_dump(), "source_title": v.title, "source_url": public_source_url(v)}
             s.add(Clip(video_id=v.id, idx=i, kind=ClipKind.SHORT, start=sc.source_ts, end=sc.source_ts,
                        score=sc.score, hook_text=sc.lines[0].text, title=sc.title,
                        description=sc.description, hashtags_json=json.dumps(sc.hashtags, ensure_ascii=False),
@@ -187,13 +203,22 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
     log.info("%s: %d scénářů", v.id, len(scripts))
 
 
+def public_source_url(v: Video) -> str:
+    """Odkaz na zdroj vhodný do popisku: stránka epizody / video; nikdy MP3 ani lokální cesta."""
+    if v.page_url:
+        return v.page_url
+    if v.id.startswith(("pod:", "file:")):
+        return ""
+    return v.source
+
+
 def explainer_description(desc: str, sources: list[tuple[str, str]], credits: list[str],
                           gameplay_credits: list[str] | None = None) -> str:
     """Popisek s uvedením zdroje nápadu a AI hlasu (transparentnost + pravidla platforem).
 
     Kredity gameplaye vyžaduje licence (CC BY), proto se nikdy nezkracují.
     """
-    src = "\n".join(f"Idea inspired by: {t} – {u}" for t, u in sources if u and not u.startswith("/"))
+    src = "\n".join(f"Idea inspired by: {t}" + (f" – {u}" if u else "") for t, u in sources if t)
     foot = "Narration: AI voice." + (f" Stock footage: {', '.join(credits[:6])}." if credits else "")
     foot = "\n".join([foot, *(gameplay_credits or [])])
     return "\n\n".join(x for x in [desc, src, foot] if x)
@@ -210,12 +235,14 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         p = c.payload
         lines = [ln["text"] for ln in p["lines"]] + [cfg.explainer.cta]
         broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]]
-        res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0)
+        res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0,
+                      gameplay_hint=p.get("gameplay"))
         c.file_path = str(res.file)
         c.end = c.start + res.duration
-        c.description = explainer_description(p.get("description", ""), [(v.title, v.source)], res.credits,
+        c.description = explainer_description(p.get("description", ""), [(v.title, public_source_url(v))], res.credits,
                                               res.gameplay_credits)
-        c.payload_json = json.dumps({**p, "voice": res.voice}, ensure_ascii=False)
+        c.payload_json = json.dumps({**p, "voice": res.voice, "gameplay": res.gameplay_segment},
+                                    ensure_ascii=False)
         c.status = ClipStatus.RENDERED
         _route_for_approval(c, cfg)
         _save(c)
@@ -308,12 +335,34 @@ def set_decision(clip_id: int, approve: bool) -> Clip:
         return c
 
 
+def decide(clip_id: int, approve: bool, tg: dict | None = None) -> Clip:
+    """Schválení / zamítnutí (z Telegramu i z CLI) + úprava zprávy v Telegramu."""
+    c = set_decision(clip_id, approve)
+    with session() as s:
+        c = s.get(Clip, clip_id)
+        if tg and tg.get("message_id") and not c.payload.get("tg"):
+            _with_tg(c, tg)  # klipy poslané dřív, než se zprávy ukládaly
+            s.add(c)
+            s.commit()
+        video = s.get(Video, c.video_id)
+    cfg = get_client(video.client)
+    if c.status == ClipStatus.REJECTED:
+        line = "❌ Zahozeno"
+    elif c.status == ClipStatus.APPROVED:
+        line = "✅ Schváleno – " + ("čeká na volný slot" if cfg.publish.enabled
+                                    else "publikace je vypnutá (publish.enabled: false)")
+    else:
+        line = f"ℹ️ Stav: {c.status}"
+    notify.update_status(c.payload.get("tg"), line)
+    return c
+
+
 def handle_telegram_decisions() -> None:
     offset = int(kv_get("tg_offset", "0") or 0)
     decisions, new_offset = notify.poll_decisions(offset)
-    for action, cid in decisions:
+    for action, cid, msg in decisions:
         try:
-            set_decision(cid, action == "approve")
+            decide(cid, action == "approve", msg)
         except KeyError:
             log.warning("Telegram: neznámý klip %s", cid)
     if new_offset != offset:
@@ -351,6 +400,8 @@ def schedule_approved() -> int:
                 s.add(c)
                 created += 1
             s.commit()
+        for c, at in pairs:
+            notify.update_status(c.payload.get("tg"), f"✅ Schváleno – vyjde {_when(at, cfg)}")
     return created
 
 
@@ -379,10 +430,21 @@ def publish_due() -> int:
                 c.status = ClipStatus.FAILED
                 _save(c)
                 notify.send(f"❌ {p.client}: publikace klipu #{c.id} selhala: {p.error[:500]}")
+                notify.update_status(c.payload.get("tg"), "⚠️ Publikace selhala")
             else:
                 p.scheduled_at = utcnow() + timedelta(minutes=10 * p.attempts)
         _save(p)
     return sent
+
+
+def _post_link(r: dict) -> str:
+    """Odkaz na příspěvek; u soukromých videí Upload-Post vrací jen text → složit z ID."""
+    url = r.get("post_url") or r.get("url") or ""
+    if url.startswith("http"):
+        return url
+    if r.get("platform") == "youtube" and r.get("platform_post_id"):
+        return f"https://youtube.com/shorts/{r['platform_post_id']}"
+    return ""
 
 
 def check_uploads() -> None:
@@ -406,13 +468,15 @@ def check_uploads() -> None:
         if state == "completed":
             p.status = PostStatus.PUBLISHED
             c.status = ClipStatus.PUBLISHED
-            urls = [r.get("post_url") or r.get("url") for r in results if r.get("post_url") or r.get("url")]
+            urls = [_post_link(r) for r in results if _post_link(r)]
             msg = f"✅ {p.client}: klip #{c.id} „{c.title}“ publikován"
             notify.send("\n".join([msg, *urls] + ([f"⚠️ selhalo: {', '.join(failed)}"] if failed else [])))
+            notify.update_status(c.payload.get("tg"), "🚀 Publikováno" + (f": {urls[0]}" if urls else ""))
         else:
             p.status = PostStatus.FAILED
             c.status = ClipStatus.FAILED
             p.error = st.get("message", state)
             notify.send(f"❌ {p.client}: upload klipu #{c.id} selhal: {p.error}")
+            notify.update_status(c.payload.get("tg"), f"⚠️ Upload selhal: {p.error}"[:200])
         _save(p)
         _save(c)

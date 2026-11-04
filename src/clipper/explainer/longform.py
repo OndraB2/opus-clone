@@ -103,7 +103,8 @@ def build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
 
     chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
     sources = sorted({(c.payload.get("source_title", ""), c.payload.get("source_url", "")) for c in picked})
-    src_txt = "\n".join(f"• {t} – {u}" for t, u in sources if u)
+    src_txt = "\n".join(f"• {t}" + (f" – {u}" if u and not u.endswith(".mp3") and ".mp3?" not in u else "")
+                        for t, u in sources if t)
     credits = f"Stock footage: {', '.join(res.credits[:8])}" if res.credits else ""
     description = "\n\n".join(x for x in [
         script.description, "Chapters:\n" + chapters, "Ideas inspired by:\n" + src_txt if src_txt else "",

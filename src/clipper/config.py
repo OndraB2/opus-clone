@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     elevenlabs_model: str = "eleven_multilingual_v2"
     pexels_api_key: str | None = None
     pixabay_api_key: str | None = None
+    # Úklid disku (clipper cleanup / worker denně)
+    broll_keep_days: int = 30  # stažené stock záběry nepoužité tak dlouho se smažou
+    search_cache_days: int = 7  # výsledky hledání se po tolika dnech obnoví (Pixabay chce min. 24 h)
+    rejected_keep_days: int = 7  # soubory zamítnutých klipů
     podcastindex_key: str | None = None
     podcastindex_secret: str | None = None
 
@@ -123,13 +127,15 @@ class ExplainerConfig(BaseModel):
     tts_provider: Literal["openai", "elevenlabs", "piper"] = "openai"
     voices: list[str] = Field(default_factory=list)  # prázdné = výchozí hlasy poskytovatele
     voice_instructions: str = (
-        "Confident, energetic storyteller. Natural pace, clear emphasis on key words, "
+        "Confident, energetic storyteller. Brisk, natural short-form pace, clear emphasis on key words, "
         "no exaggerated hype.")
+    max_seconds: float = 59.0  # delší hlas shortu se mírně zrychlí (max. o 20 %)
     background: Literal["pexels", "stock", "gameplay", "mix"] = "mix"  # pexels = stock (Pexels/Pixabay)
     # full = záběry přes celou obrazovku; split = nahoře záběry k tématu, dole souvislý gameplay
     layout: Literal["full", "split"] = "full"
     gameplay_dir: Path = Path("assets/gameplay")
     gameplay_ratio: float = 0.3  # v režimu mix: podíl segmentů s gameplayem
+    stock_reuse_days: int = 30  # stejný stock záběr znovu nejdřív po tolika dnech (když je z čeho vybírat)
     music_dir: Path | None = Path("assets/music")
     music_volume: float = 0.12
     cta: str = "Follow for more ideas like this."

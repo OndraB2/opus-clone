@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import random
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +21,7 @@ log = logging.getLogger(__name__)
 
 PEXELS_SEARCH = "https://api.pexels.com/v1/videos/search"
 PIXABAY_SEARCH = "https://pixabay.com/api/videos/"
+STOCK_MEMORY_KEY = "stock_used"
 
 
 @dataclass
@@ -40,7 +43,8 @@ class Shot:
     offset: float  # odkud ve zdroji začít
     duration: float
     loop: bool = False  # zdroj je kratší → opakovat
-    credit: str = ""  # autor na Pexels (do popisku)
+    credit: str = ""  # autor záběru (do popisku)
+    pending: bool = False  # gameplay, jehož přesné místo se doplní až po naplánování (finalize)
 
 
 class GameplayTrack:
@@ -52,19 +56,29 @@ class GameplayTrack:
 
     MAX_MEMORY = 300  # kolik použitých úseků na soubor si pamatovat
 
-    def __init__(self, files: list[Path], need: float, rng: random.Random) -> None:
+    def __init__(self, files: list[Path], need: float, rng: random.Random,
+                 fixed: dict | None = None) -> None:
+        """fixed = {"file": název, "start": s} → použít uložený úsek (přerenderování), nic nerezervovat."""
         self.rng = rng
-        lengths = {f: probe(f)["duration"] for f in files}
-        # Přednost má soubor s nejvíc nepoužitého času (náhodně mezi rovnocennými)
-        free = {f: lengths[f] - sum(e - s for s, e in self._used(f)) for f in files}
-        best = max(free.values())
-        self.path = rng.choice([f for f in files if free[f] >= best * 0.8])
-        self.length = lengths[self.path]
-        self.loop = self.length <= need + 1
-        self.cursor = 0.0 if self.loop else self._choose_start(need)
-        if not self.loop:
-            self._remember(self.cursor, self.cursor + need)
-        log.info("Gameplay: %s od %.0f s (%.0f s)", self.path.name, self.cursor, need)
+        pinned = next((f for f in files if fixed and f.name == fixed.get("file")), None)
+        if pinned:
+            self.path, self.length = pinned, probe(pinned)["duration"]
+            self.loop = self.length <= need + 1
+            self.cursor = 0.0 if self.loop else min(float(fixed["start"]), max(0.0, self.length - need - 0.5))
+            log.info("Gameplay: %s od %.0f s (uložený úsek, %.0f s)", self.path.name, self.cursor, need)
+        else:
+            lengths = {f: probe(f)["duration"] for f in files}
+            # Přednost má soubor s nejvíc nepoužitého času (náhodně mezi rovnocennými)
+            free = {f: lengths[f] - sum(e - s for s, e in self._used(f)) for f in files}
+            best = max(free.values())
+            self.path = rng.choice([f for f in files if free[f] >= best * 0.8])
+            self.length = lengths[self.path]
+            self.loop = self.length <= need + 1
+            self.cursor = 0.0 if self.loop else self._choose_start(need)
+            if not self.loop:
+                self._remember(self.cursor, self.cursor + need)
+            log.info("Gameplay: %s od %.0f s (%.0f s)", self.path.name, self.cursor, need)
+        self.start = self.cursor
         # Kredit autora (licence CC BY apod.): první řádek souboru <název>.txt vedle videa
         side = self.path.with_suffix(".txt")
         self.credit = side.read_text(encoding="utf-8").strip().splitlines()[0] if side.exists() else ""
@@ -103,7 +117,8 @@ class BrollPicker:
     cfg: ExplainerConfig
     orientation: str  # "portrait" | "landscape"
     seed: int = 0
-    total: float = 60.0  # délka celého videa (kolik gameplaye rezervovat)
+    total: float = 60.0  # délka celého videa
+    gameplay_hint: dict | None = None  # uložený úsek gameplaye z dřívějšího renderu
     used: set[str] = field(default_factory=set)
     credits: list[str] = field(default_factory=list)  # autoři stock záběrů
     gameplay_credits: list[str] = field(default_factory=list)  # povinné kredity gameplaye (celý řádek)
@@ -115,15 +130,31 @@ class BrollPicker:
         gp = self.cfg.gameplay_dir
         self.gameplay = sorted(p for p in gp.glob("*") if p.suffix.lower() in VIDEO_EXTS) if gp.exists() else []
         self._track: GameplayTrack | None = None
+        # Paměť stock záběrů napříč videi: {uid: čas posledního použití}
+        self._stock_mem: dict[str, float] = json.loads(kv_get(STOCK_MEMORY_KEY, "{}") or "{}")
 
     # ------------------------------------------------------------ veřejné API
 
-    def gameplay_track(self) -> GameplayTrack | None:
+    def gameplay_track(self, need: float | None = None) -> GameplayTrack | None:
+        """Souvislý úsek gameplaye; `need` = kolik ho video opravdu spotřebuje."""
         if self._track is None and self.gameplay:
-            self._track = GameplayTrack(self.gameplay, self.total, self.rng)
+            self._track = GameplayTrack(self.gameplay, need or self.total, self.rng, fixed=self.gameplay_hint)
             if self._track.credit and self._track.credit not in self.gameplay_credits:
                 self.gameplay_credits.append(self._track.credit)
         return self._track
+
+    @property
+    def gameplay_segment(self) -> dict | None:
+        """Použitý úsek (uloží se ke klipu, aby přerenderování vzalo stejný)."""
+        return {"file": self._track.path.name, "start": round(self._track.start, 2)} if self._track else None
+
+    def finalize(self, shots: list[tuple[Shot, float, float]]) -> list[tuple[Shot, float, float]]:
+        """Doplní gameplay záběry z jednoho úseku dlouhého přesně jako jejich součet (mix režim)."""
+        need = sum(e - s for shot, s, e in shots if shot.pending)
+        if not need:
+            return shots
+        track = self.gameplay_track(need)
+        return [(track.take(e - s) if shot.pending else shot, s, e) for shot, s, e in shots]
 
     def shot(self, keywords: list[str], duration: float, allow_gameplay: bool = True) -> Shot:
         mode = self.cfg.background
@@ -135,7 +166,7 @@ class BrollPicker:
             if s:
                 return s
         if allow_gameplay and self.gameplay:
-            return self.gameplay_track().take(duration)
+            return Shot(None, 0.0, duration, pending=True)  # přesné místo doplní finalize()
         if has_stock and want_gameplay:  # gameplay chtěný, ale složka prázdná → stock
             s = self._stock(keywords, duration)
             if s:
@@ -212,6 +243,13 @@ class BrollPicker:
             pool = [c for c in pool if c.uid not in self.used and c.duration >= 3]
             if not pool:
                 continue
+            # Záběry použité v posledních N dnech jdou až na konec (kanál nepůsobí šablonovitě)
+            now = time.time()
+            fresh = [c for c in pool if now - self._stock_mem.get(c.uid, 0) > self.cfg.stock_reuse_days * 86400]
+            if fresh:
+                pool = fresh
+            else:
+                pool.sort(key=lambda c: self._stock_mem.get(c.uid, 0))
             # Přednost: správná orientace (Pixabay má hlavně videa na šířku – ta se jinak ořežou na střed),
             # pak dost dlouhé záběry; mírná náhodnost proti opakování stejných videí
             same = [c for c in pool if (c.height > c.width) == portrait]
@@ -231,6 +269,7 @@ class BrollPicker:
                     path.unlink(missing_ok=True)
                     continue
             self.used.add(c.uid)
+            self._remember_stock(c.uid, path)
             credit = f"{c.user} ({c.source})" if c.user else c.source
             if credit not in self.credits:
                 self.credits.append(credit)
@@ -238,3 +277,11 @@ class BrollPicker:
             offset = 0.0 if loop else self.rng.uniform(0, max(0.0, c.duration - duration - 0.5))
             return Shot(path, offset, duration, loop=loop, credit=credit)
         return None
+
+    def _remember_stock(self, uid: str, path: Path) -> None:
+        now = time.time()
+        self._stock_mem[uid] = now
+        cutoff = now - 120 * 86400
+        self._stock_mem = {k: v for k, v in self._stock_mem.items() if v >= cutoff}
+        kv_set(STOCK_MEMORY_KEY, json.dumps(self._stock_mem))
+        os.utime(path)  # „naposledy použito“ pro úklid cache (clipper cleanup)

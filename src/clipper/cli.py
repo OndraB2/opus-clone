@@ -74,6 +74,15 @@ def discover(client: str = typer.Option(..., "--client", "-c"),
 
 
 @app.command()
+def cleanup(dry: bool = typer.Option(False, "--dry", help="Jen ukázat, co by se smazalo")):
+    """Uklidí disk: staré stock záběry, zastaralé hledání, audio po přepisu, zamítnuté klipy."""
+    from clipper.cleanup import cleanup as run
+
+    st = run(dry_run=dry)
+    typer.echo(f"{'Smazalo by se' if dry else 'Smazáno'}: {st['files']} souborů, {st['bytes'] / 1e9:.2f} GB")
+
+
+@app.command()
 def longform(client: str = typer.Option(..., "--client", "-c"),
              force: bool = typer.Option(False, help="Sestavit znovu, i když tento týden už existuje")):
     """Sestaví týdenní dlouhé video z nejlepších nápadů kanálu."""
@@ -93,6 +102,7 @@ def longform(client: str = typer.Option(..., "--client", "-c"),
 @app.command()
 def process(selector: str = typer.Option("auto")):
     """Jednorázově zpracuje frontu, naplánuje a odešle splatné příspěvky."""
+    pipeline.handle_telegram_decisions()  # ✅/❌ z Telegramu
     n = pipeline.process_queue(selector)
     typer.echo(f"Zpracováno videí: {n}")
     typer.echo(f"Naplánováno klipů: {pipeline.schedule_approved()}")
@@ -131,8 +141,14 @@ def worker():
     sched.add_job(safe(pipeline.check_uploads), "interval", minutes=2)
     sched.add_job(safe(pipeline.maybe_build_longforms), "interval", hours=1, next_run_time=_now())
     sched.add_job(safe(pipeline.discover_sources), "interval", hours=6, next_run_time=_now())
+    sched.add_job(safe(_cleanup_job), "interval", hours=24)
     notify.send("🤖 clipper worker spuštěn")
     sched.start()
+
+
+def _cleanup_job():
+    from clipper.cleanup import cleanup as run
+    run()
 
 
 def _now():
@@ -158,14 +174,14 @@ def status(limit: int = 20):
 @app.command()
 def approve(clip_id: int):
     """Ručně schválí klip k publikaci."""
-    c = pipeline.set_decision(clip_id, True)
+    c = pipeline.decide(clip_id, True)
     typer.echo(f"Klip #{c.id}: {c.status}")
 
 
 @app.command()
 def reject(clip_id: int):
     """Zahodí klip."""
-    c = pipeline.set_decision(clip_id, False)
+    c = pipeline.decide(clip_id, False)
     typer.echo(f"Klip #{c.id}: {c.status}")
 
 

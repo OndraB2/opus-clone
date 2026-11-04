@@ -47,7 +47,7 @@ Originality rules (hard requirements):
 speaker's opinion.
 
 Script craft:
-- 110-150 words total (~45-55 seconds spoken).
+- 100-130 words total (~40-52 seconds spoken). Never exceed 135 words.
 - Sentence 1 is the hook: a bold, specific, curiosity-creating statement or question. No greetings, \
 no "In this video".
 - Short, punchy spoken sentences; one idea per sentence; build tension, then pay it off.

@@ -133,3 +133,75 @@ def test_subtitle_lines_fit_screen_width():
         scale = re.search(r"\\pos\(\d+,\d+\)\\fscx(\d+)", text)
         k = int(scale.group(1)) / 100 if scale else 1.0
         assert line_width(plain.split(), style) * k <= W - 2 * SIDE_MARGIN + 2, plain
+
+
+def test_telegram_errors_never_contain_token(monkeypatch, caplog):
+    import httpx
+
+    from clipper import notify
+    from clipper.config import get_settings
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:SECRET-TOKEN")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    get_settings.cache_clear()
+    monkeypatch.setattr(notify.httpx, "post", lambda url, **k: httpx.Response(
+        413, json={"description": "Request Entity Too Large"}, request=httpx.Request("POST", url)))
+    notify.send("ahoj")
+    try:
+        notify._call("sendVideo", data={})
+    except notify.TelegramError as e:
+        assert "SECRET" not in str(e) and "413" in str(e)
+    assert "SECRET" not in caplog.text
+
+
+def test_upload_post_multipart_encodes_repeated_fields(tmp_path):
+    import httpx
+
+    from clipper.publish.upload_post import build_fields, form_data
+    cfg = PublishConfig(profile="default", platforms=["youtube", "tiktok"])
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake")
+    with video.open("rb") as f:
+        req = httpx.Request("POST", "https://api.upload-post.com/api/upload",
+                            data=form_data(build_fields(cfg, "T", "D", ["#a", "#b"], "rid", kind="short")),
+                            files={"video": ("v.mp4", f, "video/mp4")})
+        body = req.read()
+    assert body.count(b'name="platform[]"') == 2 and body.count(b'name="tags[]"') == 2
+    assert b'name="user"\r\n\r\ndefault' in body and b"fake" in body
+
+
+def test_telegram_button_approves_clip_and_updates_message(tmp_path, monkeypatch):
+    import httpx
+
+    from clipper import notify, pipeline
+    from clipper.config import get_settings
+    from clipper.db import Clip, ClipKind, ClipStatus, Video, VideoStatus, session
+    (tmp_path / "config" / "clients").mkdir(parents=True)
+    (tmp_path / "config" / "clients" / "ch.yaml").write_text("mode: explainer\napproval: telegram\n")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1:T")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    get_settings.cache_clear()
+    with session() as s:
+        s.add(Video(id="v1", client="ch", source="x", status=VideoStatus.DONE))
+        s.add(Clip(id=5, video_id="v1", idx=1, kind=ClipKind.SHORT, start=0, end=50,
+                   status=ClipStatus.AWAITING_APPROVAL))
+        s.commit()
+    updates = {"ok": True, "result": [{"update_id": 9, "callback_query": {
+        "id": "cb", "data": "approve:5",
+        "message": {"message_id": 77, "chat": {"id": 42}, "caption": "ch #5 Titulek"}}}]}
+    sent = []
+    monkeypatch.setattr(notify.httpx, "get", lambda url, **k: httpx.Response(
+        200, json=updates, request=httpx.Request("GET", url)))
+
+    def fake_post(url, data=None, **k):
+        sent.append((url.rsplit("/", 1)[-1], data))
+        return httpx.Response(200, json={"ok": True, "result": {}}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(notify.httpx, "post", fake_post)
+
+    pipeline.handle_telegram_decisions()
+
+    with session() as s:
+        c = s.get(Clip, 5)
+        assert c.status == ClipStatus.APPROVED and c.payload["tg"]["message_id"] == 77
+    edit = next(d for m, d in sent if m == "editMessageCaption")
+    assert edit["message_id"] == 77 and "✅ Schváleno" in edit["caption"] and "ch #5 Titulek" in edit["caption"]
+    assert edit["reply_markup"] == '{"inline_keyboard":[]}'  # tlačítka zmizí

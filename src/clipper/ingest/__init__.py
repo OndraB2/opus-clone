@@ -26,7 +26,8 @@ def video_id_for(source: str) -> str:
 
 
 def add_video(client: str, source: str, title: str = "",
-              status: VideoStatus = VideoStatus.DISCOVERED, vid: str | None = None) -> tuple[Video, bool]:
+              status: VideoStatus = VideoStatus.DISCOVERED, vid: str | None = None,
+              page_url: str = "") -> tuple[Video, bool]:
     """Přidá video do fronty. Vrací (video, nově_přidáno)."""
     vid = vid or video_id_for(source)
     if Path(source).exists():
@@ -35,7 +36,7 @@ def add_video(client: str, source: str, title: str = "",
         existing = s.get(Video, vid)
         if existing:
             return existing, False
-        v = Video(id=vid, client=client, source=source, title=title, status=status)
+        v = Video(id=vid, client=client, source=source, title=title, status=status, page_url=page_url)
         s.add(v)
         s.commit()
         s.refresh(v)

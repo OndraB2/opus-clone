@@ -60,6 +60,17 @@ def build_fields(cfg: PublishConfig, title: str, description: str, hashtags: lis
     return fields
 
 
+def form_data(fields: list[tuple[str, str]]) -> dict[str, str | list[str]]:
+    """Dvojice → slovník pro httpx multipart; opakovaná pole (platform[], tags[]) jako seznam."""
+    out: dict[str, str | list[str]] = {}
+    for k, v in fields:
+        if k.endswith("[]"):
+            out.setdefault(k, []).append(v)
+        else:
+            out[k] = v
+    return out
+
+
 def upload(video: Path, cfg: PublishConfig, title: str, description: str, hashtags: list[str],
            request_id: str, kind: str = "cut") -> dict:
     fields = build_fields(cfg, title, description, hashtags, request_id, kind)
@@ -70,7 +81,7 @@ def upload(video: Path, cfg: PublishConfig, title: str, description: str, hashta
         r = httpx.post(
             f"{BASE}/upload",
             headers=_headers({"Idempotency-Key": request_id}),
-            data=fields,  # httpx umí list dvojic → opakovaná pole platform[] / tags[]
+            data=form_data(fields),
             files={"video": (video.name, f, "video/mp4")},
             timeout=httpx.Timeout(600, connect=30),
         )

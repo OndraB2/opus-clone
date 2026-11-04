@@ -45,7 +45,8 @@ class PostStatus(StrEnum):
 class Video(SQLModel, table=True):
     id: str = Field(primary_key=True)  # "yt:<id>" nebo "file:<hash>"
     client: str = Field(index=True)
-    source: str  # URL nebo cesta k souboru
+    source: str  # URL nebo cesta k souboru (u podcastu přímý odkaz na audio)
+    page_url: str = ""  # veřejná stránka zdroje pro popisky (u podcastu stránka epizody z RSS)
     title: str = ""
     duration: float = 0
     language: str = ""
@@ -129,6 +130,7 @@ def engine():
 # Sloupce přidané po prvním vydání: create_all je do existující tabulky nepřidá.
 _MIGRATIONS = {
     # SQLAlchemy ukládá do sloupce jméno enumu (CUT), ne hodnotu
+    "video": {"page_url": "VARCHAR NOT NULL DEFAULT ''"},
     "clip": {"kind": "VARCHAR NOT NULL DEFAULT 'CUT'", "payload_json": "VARCHAR NOT NULL DEFAULT '{}'"},
 }
 
@@ -137,6 +139,8 @@ def _migrate(eng) -> None:
     with eng.begin() as conn:
         for table, cols in _MIGRATIONS.items():
             have = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            if not have:  # tabulka neexistuje (vytvoří ji create_all se všemi sloupci)
+                continue
             for col, ddl in cols.items():
                 if col not in have:
                     conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")

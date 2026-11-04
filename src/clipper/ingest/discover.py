@@ -57,6 +57,7 @@ class Episode:
     published: datetime
     duration: int | None
     rank: int
+    page: str = ""  # veřejná stránka epizody (do popisku místo odkazu na MP3)
 
     @property
     def video_id(self) -> str:
@@ -169,6 +170,7 @@ def parse_feed(xml: bytes, podcast: Podcast, since: datetime) -> list[Episode]:
             published=published,
             duration=parse_duration(it.findtext("itunes:duration", namespaces=ITUNES_NS)),
             rank=podcast.rank,
+            page=(it.findtext("link") or "").strip(),
         ))
     return out
 
@@ -259,7 +261,7 @@ def discover(cfg: ClientConfig, dry_run: bool = False) -> list[tuple[Episode, Ep
     picks = picks[:max(remaining, 0) if not dry_run else len(picks)]
     if not dry_run:
         for e, p in picks:
-            add_video(cfg.name, e.url, f"{e.podcast} — {e.title}", vid=e.video_id)
+            add_video(cfg.name, e.url, f"{e.podcast} — {e.title}", vid=e.video_id, page_url=e.page)
             log.info("Přidána epizoda (%d) %s — %s: %s", p.score, e.podcast, e.title, p.reason)
         kv_set(f"discover_last:{cfg.name}", json.dumps({"at": utcnow().isoformat(), "added": len(picks)}))
     return picks

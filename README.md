@@ -114,6 +114,17 @@ uv run clipper discover -c mychannel         # přidá do fronty (v rámci denn�
 
 Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye se zahazuje.
 
+**Opakování a cache:**
+- **Stock záběry:** výsledky hledání i stažené klipy se cachují v `data/broll/`. Systém si pamatuje, které klipy kdy použil. Klip použitý za posledních `stock_reuse_days` (30) dní dostane znovu, jen když není z čeho jiného vybírat.
+- **Gameplay:** rezervuje se přesně tolik, kolik video spotřebuje. Úsek se uloží ke klipu, takže přerenderování použije stejný a nic nového nespotřebuje.
+- **Úklid** (`clipper cleanup`, worker ho spouští denně) maže:
+  - stock klipy nepoužité 30 dní,
+  - hledání starší 7 dní (pak se načtou čerstvé výsledky),
+  - audio po přepisu,
+  - soubory zamítnutých klipů.
+
+  Hotové klipy a přepisy zůstávají. Lhůty jdou změnit v `.env` (`BROLL_KEEP_DAYS`, `SEARCH_CACHE_DAYS`, `REJECTED_KEEP_DAYS`).
+
 **Pravidla, aby šel kanál monetizovat:**
 - Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.
 - Nepoužívá se audio ani video z podcastu a nenapodobuje se hlas hosta. Popisek uvádí zdroj nápadu („Idea inspired by…“) a AI hlas.

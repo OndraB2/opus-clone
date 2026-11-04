@@ -30,7 +30,7 @@ explainer:
   gameplay_ratio: 0.3
   music_dir: assets/music   # volitelně: royalty-free hudba (YouTube Audio Library)
   music_volume: 0.12
-  cta: "Follow for more ideas like this."
+  cta: "Follow Distilled Ideas for one big idea every day."
   longform:
     enabled: true
     weekday: 6              # neděle
@@ -48,9 +48,10 @@ subtitles:
 approval: telegram          # první týdny kontrolovat ručně, pak auto
 
 publish:
-  enabled: false
-  profile: "mychannel"
-  platforms: [youtube, tiktok, instagram]
+  enabled: true
+  youtube_privacy: public      # public | unlisted | private
+  profile: "default"           # název profilu v Upload-Post (GET /api/uploadposts/users)
+  platforms: [youtube]         # TikTok/Instagram přidat, až budou v Upload-Post připojené
   timezone: America/New_York   # globální/US publikum
   slots: ["08:00", "12:00", "16:00", "20:00"]
   max_per_day: 4               # = shorts_per_episode × episodes_per_day, ať se fronta nehromadí
