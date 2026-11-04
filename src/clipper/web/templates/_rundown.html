@@ -1,0 +1,45 @@
+{% from "_icons.html" import icon %}
+{% from "_cell.html" import cell, slot_head %}
+{# Vysílací plán: řádky = kanály, sloupce = sloty dne na společné časové ose #}
+<section class="rundown" id="rundown" aria-labelledby="rundown-title">
+  <div class="rundown-head">
+    <h2 id="rundown-title">Vysílací plán</h2>
+    <div class="daytabs" role="tablist" aria-label="Den">
+      {% for d in range(3) %}
+      <button role="tab" aria-selected="{{ 'true' if d == day else 'false' }}"
+        hx-get="/?den={{ d }}" hx-target="#rundown" hx-swap="outerHTML"><span class="day-long">{{ day_label(d) }}</span><span class="day-short">{{ day_label(d, true) }}</span></button>
+      {% endfor %}
+    </div>
+  </div>
+  {% if not rows %}
+  <p class="empty-note">Žádný kanál v režimu explainer. Kanály se nastavují v <code>config/clients/*.yaml</code>.</p>
+  {% else %}
+  {% set next_col = (cols | map(attribute="at") | select("gt", now) | list | first) if day == 0 else none %}
+  <div class="rundown-scroll">
+  <table class="rundown-grid">
+    <thead>
+      <tr>
+        <th scope="col" class="rd-corner">Kanál</th>
+        {% for si in cols %}{{ slot_head(si, rows, next_col, day == 0, now) }}{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr style="--ch: {{ row.channel.color }}">
+        <th scope="row" class="rd-channel">
+          <span class="ident">{{ row.channel.name }}</span>
+          <span class="rd-meta">
+            {% if row.waiting %}<a href="/schvalovani?kanal={{ row.channel.key }}">{{ row.waiting }} ke schválení</a>{% else %}nic nečeká{% endif %}
+            {% if not row.publish_on %} · <span class="muted-strong">publikace vypnutá</span>{% endif %}
+          </span>
+        </th>
+        {% for si in cols %}{% set c = row.at(si.at) %}
+        <td class="rd-cell {{ 'is-next' if si.at == next_col }} {{ 'is-divider' if si.divider }} {% if c %}st-{{ c.state }}{% else %}st-none{% endif %}">{{ cell(c, row) }}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>

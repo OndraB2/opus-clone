@@ -177,6 +177,8 @@ class ExplainerConfig(BaseModel):
 
 class ClientConfig(BaseModel):
     name: str
+    display_name: str = ""  # název kanálu v panelu (prázdné = name)
+    color: str = ""  # barva kanálu v panelu (#RRGGBB)
     mode: Literal["clips", "explainer"] = "clips"
     explainer: ExplainerConfig = Field(default_factory=ExplainerConfig)
     clips_per_video: int = 3

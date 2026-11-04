@@ -143,6 +143,28 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
 
 **Cena:** zhruba 0,07–0,08 $ za short (Claude ~0,30 $ na epizodu ÷ ~4 scénáře, OpenAI TTS ~0,01 $, Groq ~0,002 $). Long-form vyjde zhruba na 0,20 $.
 
+## Webový panel (přes Tailscale)
+
+`clipper web` je ovládací panel, který na serveru běží jako služba `web` vedle workeru. Obsahuje:
+- **Přehled:** vysílací plán obou kanálů (co vyšlo, co je naplánované, volné sloty, čára „teď“), shorty ke schválení a upozornění.
+- **Ke schválení:** video, popisek, tlačítka Schválit a Zahodit. Funguje stejně jako tlačítka v Telegramu.
+- **Plán:** plán na 3 dny, publikovaná videa s odkazy, selhané uploady s možností „Zkusit znovu“.
+- **Zdroje:** epizody, knihy a články se stavem, chybami a tlačítkem „Zpracovat znovu“.
+- **Náklady:** totéž co `clipper costs`, rozpočet a zápis příjmů.
+
+Panel nemá přihlašování. Port je navázaný jen na `127.0.0.1` serveru a zvenku ho zpřístupňuje **Tailscale**, soukromá síť dostupná jen tvým zařízením.
+
+Jednorázové nastavení na serveru:
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+tailscale up                                   # otevře odkaz pro přihlášení k tvému Tailscale účtu
+tailscale serve --bg http://127.0.0.1:8080     # HTTPS v rámci tvé sítě
+tailscale serve status                         # ukáže adresu, např. https://vmi3725906.tail1234.ts.net
+```
+Na počítač a telefon nainstaluj aplikaci Tailscale (stejný účet) a otevři adresu, kterou vypsal `tailscale serve status`. Z veřejného internetu panel dostupný není.
+
+Lokálně: `uv run clipper web` → http://127.0.0.1:8080
+
 ## Náklady a příjmy
 
 Každé placené volání (Claude, hlas OpenAI/ElevenLabs, Groq) se zapisuje do databáze s kanálem a zdrojem. Fixní náklady a rozpočet jsou v `config/costs.yaml` (částky v Kč, přepočet kurzem `usd_czk`).

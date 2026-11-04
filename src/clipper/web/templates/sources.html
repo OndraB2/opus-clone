@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Zdroje{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Zdroje</h1><p class="page-sub">Epizody, části knih a články, ze kterých systém vyrábí videa. Posledních 60.</p></div>
+<div class="table-wrap">
+<table class="table table-sources">
+  <thead><tr><th scope="col">Přidáno</th><th scope="col">Kanál</th><th scope="col">Typ</th><th scope="col">Název</th><th scope="col">Stav</th><th scope="col">Klipy</th><th scope="col"><span class="sr-only">Akce</span></th></tr></thead>
+  <tbody>
+  {% for v in videos %}{% set ch = chans.get(v.client) %}{% set n = counts.get(v.id, {}) %}
+    <tr style="--ch: {{ ch.color if ch else '#9AA1AD' }}" class="{{ 'row-fail' if v.status == 'failed' }}">
+      <td class="num nowrap">{{ v.created_at|prague("%-d. %-m. %H:%M") }}</td>
+      <td><span class="ident ident-sm">{{ ch.name if ch else v.client }}</span></td>
+      <td>{{ kind(v) }}</td>
+      <td class="src-title">{{ v.title or v.id }}{% if v.error %}<span class="src-error">{{ icon("alert", 13) }} {{ v.error[:160] }}</span>{% endif %}</td>
+      <td><span class="status st-v-{{ v.status }}">{{ VIDEO_STATUS.get(v.status, v.status) }}</span></td>
+      <td class="num nowrap">{% if n %}{% for st, k in n.items() %}<span title="{{ CLIP_STATUS.get(st, st) }}" class="pill st-c-{{ st }}">{{ k }}</span>{% endfor %}{% else %}–{% endif %}</td>
+      <td>
+        <form class="retry-form" method="post" action="/zdroje/znovu">
+          <input type="hidden" name="video_id" value="{{ v.id }}">
+          <label class="sr-only" for="krok-{{ loop.index }}">Od kroku</label>
+          <select id="krok-{{ loop.index }}" name="krok">
+            {% if v.status in ("failed", "skipped") or v.error %}<option value="auto">Od místa chyby</option>{% endif %}
+            <option value="select">Nové scénáře / výběr</option>
+            <option value="render">Jen znovu vyrenderovat</option>
+            {% if v.id.startswith(("pod:", "yt:", "file:", "url:")) %}<option value="transcribe">Znovu od přepisu</option>{% endif %}
+          </select>
+          <button class="btn btn-quiet btn-xs">{{ icon("retry", 13) }} Zpracovat znovu</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty-note">Zatím žádné zdroje. Systém je najde sám (žebříčky podcastů, knihy, RSS) nebo je přidáš: <code>clipper add &lt;url&gt; -c &lt;kanál&gt;</code>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

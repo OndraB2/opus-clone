@@ -1,0 +1,15 @@
+{# Vlastní ikony: 24×24, tah 1.75, kulaté konce – jeden styl v celém panelu #}
+{% macro icon(name, size=16) -%}
+<svg class="ico" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "check" %}<path d="M5 12.5l4.5 4.5L19 7.5"/>
+{%- elif name == "x" %}<path d="M6 6l12 12M18 6L6 18"/>
+{%- elif name == "retry" %}<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>
+{%- elif name == "external" %}<path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>
+{%- elif name == "alert" %}<path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17.2v.1"/>
+{%- elif name == "clock" %}<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>
+{%- elif name == "upload" %}<path d="M12 16V5"/><path d="M7.5 9.5L12 5l4.5 4.5"/><path d="M5 19h14"/>
+{%- elif name == "plus" %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == "inbox" %}<path d="M4 13l2.5-7h11L20 13"/><path d="M4 13v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5h-5a3 3 0 0 1-6 0z"/>
+{%- endif %}
+</svg>
+{%- endmacro %}

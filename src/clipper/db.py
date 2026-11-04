@@ -122,6 +122,15 @@ def engine():
         s = get_settings()
         s.data_dir.mkdir(parents=True, exist_ok=True)
         _engine = create_engine(f"sqlite:///{s.db_path}", connect_args={"timeout": 30})
+
+        from sqlalchemy import event
+
+        @event.listens_for(_engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _):  # worker a webový panel zapisují souběžně
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA busy_timeout=30000")
+            cur.close()
         import clipper.costs  # noqa: F401 – registruje tabulku Cost do metadat
         SQLModel.metadata.create_all(_engine)
         _migrate(_engine)

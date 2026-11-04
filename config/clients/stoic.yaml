@@ -1,4 +1,6 @@
 # Druhý kanál „Marble Mind“: myšlenky z klasických knih (volná díla, Project Gutenberg) → shorty s AI hlasem.
+display_name: "Marble Mind"
+color: "#E8C27A"
 mode: explainer
 instructions: >-
   Tone: calm, wise and direct, like a mentor. Connect each Stoic idea to a modern struggle

@@ -1,4 +1,6 @@
 # Vlastní kanál: nápady z anglických podcastů → původní scénáře → AI hlas → záběry.
+display_name: "Distilled Ideas"
+color: "#FFD400"
 mode: explainer
 
 sources:

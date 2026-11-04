@@ -14,3 +14,22 @@ services:
     logging:
       driver: json-file
       options: {max-size: "20m", max-file: "5"}
+
+  web:                              # webový panel – jen přes Tailscale (tailscale serve → 127.0.0.1:8080)
+    build: .
+    image: clipper-clipper          # stejný image jako worker
+    restart: always
+    env_file: .env
+    environment:
+      TZ: Europe/Prague
+    command: ["clipper", "web", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "127.0.0.1:8080:8080"       # NIKDY 0.0.0.0 – panel nemá přihlašování, chrání ho Tailscale
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+      - ./assets:/app/assets:ro
+    depends_on: [clipper]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

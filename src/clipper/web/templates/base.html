@@ -1,0 +1,31 @@
+{% from "_icons.html" import icon %}<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{% block title %}Přehled{% endblock %} · clipper</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body hx-boost="false">
+<header class="topbar">
+  <a class="brand" href="/">clipper<span class="brand-sub">vysílací pult</span></a>
+  <nav class="tabs" aria-label="Hlavní navigace">
+    <a href="/" {% if nav == "overview" %}aria-current="page"{% endif %}>Přehled</a>
+    <a href="/schvalovani" {% if nav == "approvals" %}aria-current="page"{% endif %}>Ke schválení{% if waiting_total %} <span class="count">{{ waiting_total }}</span>{% endif %}</a>
+    <a href="/plan" {% if nav == "plan" %}aria-current="page"{% endif %}>Plán</a>
+    <a href="/zdroje" {% if nav == "sources" %}aria-current="page"{% endif %}>Zdroje</a>
+    <a href="/naklady" {% if nav == "costs" %}aria-current="page"{% endif %}>Náklady</a>
+  </nav>
+  <div class="onair {{ 'is-live' if worker.alive else 'is-off' }}" title="Poslední signál workeru: {{ worker.last|ago }}">
+    <span class="lamp" aria-hidden="true"></span>
+    <span>{{ "Worker běží" if worker.alive else "Worker neběží" }}</span>
+  </div>
+  <time class="clock" datetime="{{ now_prague.isoformat() }}">{{ now_prague.strftime("%H:%M") }} <small>Praha</small></time>
+</header>
+<main class="page">
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

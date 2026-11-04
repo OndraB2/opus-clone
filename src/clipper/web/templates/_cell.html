@@ -1,0 +1,36 @@
+{% from "_icons.html" import icon %}
+{# Obsah buňky vysílacího plánu – sdílený Přehledem i Plánem (stejné stavy, popisky a ikony) #}
+{% macro cell(c, row) -%}
+{% if not c %}
+{% elif c.state == "published" %}
+  <span class="cell-state"><span class="aired">{{ icon("check", 13) }} Vyšlo</span></span>
+  <span class="cell-title">{{ c.clip.title }}</span>
+  {% if c.link %}<a class="cell-link" href="{{ c.link }}" target="_blank" rel="noopener">YouTube {{ icon("external", 13) }}</a>{% endif %}
+{% elif c.state == "uploading" %}
+  <span class="cell-state">{{ icon("upload", 14) }} Nahrává se</span>
+  <span class="cell-title">{{ c.clip.title }}</span>
+{% elif c.state == "scheduled" %}
+  <span class="cell-state">{{ icon("clock", 14) }} Naplánováno</span>
+  <span class="cell-title">{{ c.clip.title }}</span>
+{% elif c.state == "failed" %}
+  <span class="cell-state">{{ icon("alert", 14) }} Upload selhal</span>
+  <span class="cell-title">{{ c.clip.title }}</span>
+  <form method="post" action="/posty/{{ c.post.id }}/znovu"><button class="btn btn-quiet btn-xs">{{ icon("retry", 13) }} Zkusit znovu</button></form>
+{% elif c.state == "empty" %}
+  <span class="cell-state">Volný slot</span>
+  {% if c.hint and row.waiting %}<a class="cell-link" href="/schvalovani?kanal={{ row.channel.key }}">{{ row.waiting }} čeká na schválení</a>
+  {% elif c.hint %}<span class="cell-hint">zatím nic připraveno</span>{% endif %}
+{% elif c.state == "off" %}
+  <span class="cell-state">Publikace vypnutá</span>
+{% else %}
+  <span class="cell-state">Nevyšlo</span>
+{% endif %}
+{%- endmacro %}
+
+{# Hlavička slotu: pražský čas (+ den, když slot padne až na další den v Praze), pod ním NY #}
+{% macro slot_head(si, rows, next_col, is_today, now) -%}
+<th scope="col" class="rd-slot {{ 'is-next' if si.at == next_col }} {{ 'is-past' if is_today and si.at < now }} {{ 'is-divider' if si.divider }}">
+  <span class="t-main">{{ si.at|prague }}{% if si.newday %} <span class="t-day">{{ si.day }}</span>{% endif %}</span>
+  <span class="t-sub">{{ si.at.astimezone(rows[0].channel.cfg.publish.timezone|tz).strftime("%H:%M") }} NY</span>
+</th>
+{%- endmacro %}

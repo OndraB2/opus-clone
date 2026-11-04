@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Ke schválení{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Ke schválení</h1>
+  <nav class="filters" aria-label="Filtr kanálu">
+    <a href="/schvalovani" {% if not active %}aria-current="true"{% endif %}>Všechny kanály</a>
+    {% for ch in channels %}
+    <a href="/schvalovani?kanal={{ ch.key }}" style="--ch: {{ ch.color }}" {% if active == ch.key %}aria-current="true"{% endif %}>{{ ch.name }}</a>
+    {% endfor %}
+  </nav>
+  {% if active and items %}
+  <form method="post" action="/schvalovani/vse"><input type="hidden" name="kanal" value="{{ active }}">
+    <button class="btn btn-quiet">{{ icon("check") }} Schválit všech {{ items|length }}</button></form>
+  {% endif %}
+</div>
+{% if items %}
+<div class="clip-grid">
+  {% for clip, video, channel in items %}{% include "_clip_card.html" %}{% endfor %}
+</div>
+{% else %}
+<p class="empty-note big">{{ icon("inbox", 20) }} Nic nečeká na schválení{% if active %} v tomto kanálu{% endif %}. Až worker vyrobí nové shorty, objeví se tady a zároveň přijdou na Telegram.</p>
+{% endif %}
+{% endblock %}

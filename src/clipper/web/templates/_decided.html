@@ -1,0 +1,10 @@
+{% from "_icons.html" import icon %}
+<article class="clip clip-decided {{ 'is-ok' if clip.status == 'approved' else 'is-gone' }}" style="--ch: {{ channel.color }}" id="clip-{{ clip.id }}" role="status">
+  <span class="ident ident-sm">{{ channel.name }}</span>
+  <p class="decided-title">{{ clip.title }}</p>
+  {% if clip.status == "approved" %}
+  <p class="decided-note">{{ icon("check") }} Schváleno. {% if channel.cfg and channel.cfg.publish.enabled %}Worker mu do minuty přidělí nejbližší volný slot.{% else %}Publikace kanálu je vypnutá, short počká.{% endif %}</p>
+  {% else %}
+  <p class="decided-note">{{ icon("x") }} Zahozeno. Soubor se smaže za 7 dní.</p>
+  {% endif %}
+</article>

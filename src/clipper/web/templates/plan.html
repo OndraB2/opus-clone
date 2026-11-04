@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_cell.html" import cell, slot_head %}
+{% block title %}Plán{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Plán vysílání</h1></div>
+{% for d, label, rows, cols in days %}
+<section class="rundown rundown-static" aria-label="{{ label }}">
+  <div class="rundown-head"><h2>{{ label }}</h2></div>
+  {% set next_col = (cols | map(attribute="at") | select("gt", now) | list | first) if d == 0 else none %}
+  <div class="rundown-scroll">
+  <table class="rundown-grid">
+    <thead><tr><th scope="col" class="rd-corner">Kanál</th>
+      {% for si in cols %}{{ slot_head(si, rows, next_col, d == 0, now) }}{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr style="--ch: {{ row.channel.color }}">
+        <th scope="row" class="rd-channel"><span class="ident">{{ row.channel.name }}</span></th>
+        {% for si in cols %}{% set c = row.at(si.at) %}
+        <td class="rd-cell {{ 'is-next' if si.at == next_col }} {{ 'is-divider' if si.divider }} {% if c %}st-{{ c.state }}{% else %}st-none{% endif %}">{{ cell(c, row) }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endfor %}
+
+<div class="overview-lower">
+  <section class="panel" aria-labelledby="pub-title">
+    <div class="panel-head"><h2 id="pub-title">Publikováno</h2></div>
+    {% if published %}
+    <table class="table">
+      <thead><tr><th scope="col">Kdy (Praha)</th><th scope="col">Kanál</th><th scope="col">Název</th><th scope="col"><span class="sr-only">Odkaz</span></th></tr></thead>
+      <tbody>{% for p, c in published %}{% set ch = chans.get(p.client) %}
+        <tr style="--ch: {{ ch.color if ch else '#9AA1AD' }}"><td class="num nowrap">{{ p.scheduled_at|prague("%-d. %-m. %H:%M") }}</td>
+          <td><span class="ident ident-sm">{{ ch.name if ch else p.client }}</span></td>
+          <td>{{ c.title }}</td>
+          <td class="nowrap">{% set l = post_link(p) %}{% if l %}<a href="{{ l }}" target="_blank" rel="noopener">YouTube {{ icon("external", 13) }}</a>{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}<p class="empty-note">Zatím nic publikovaného.</p>{% endif %}
+  </section>
+  <section class="panel" aria-labelledby="fail-title">
+    <div class="panel-head"><h2 id="fail-title">Selhané uploady (14 dní)</h2></div>
+    {% if failed %}
+    <ul class="alerts">{% for p, c in failed %}
+      <li class="alert lvl-fail">{{ icon("alert", 16) }}<div><strong>{{ c.title }}</strong><span>{{ p.error[:200] }}</span></div>
+        <form method="post" action="/posty/{{ p.id }}/znovu"><button class="btn btn-quiet btn-xs">{{ icon("retry", 13) }} Zkusit znovu</button></form></li>
+    {% endfor %}</ul>
+    {% else %}<p class="empty-note calm">{{ icon("check", 18) }} Žádný upload neselhal.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

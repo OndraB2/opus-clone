@@ -31,7 +31,7 @@ ssh "$HOST" "mkdir -p $DIR/data $DIR/inbox $DIR/assets/gameplay $DIR/assets/musi
 echo "==> Kód a konfigurace"
 # --delete maže na serveru jen soubory, které tu nejsou; vyloučené cesty (data, gameplay, .env) nechá být
 rsync -az --delete \
-  --exclude .git --exclude .venv --exclude __pycache__ --exclude .pytest_cache \
+  --exclude .git --exclude .venv --exclude __pycache__ --exclude .pytest_cache --exclude /.claude --exclude /.impeccable \
   --exclude /data --exclude /inbox --exclude /.env --exclude '*.bak' \
   --exclude '/assets/gameplay/*.mp4' --exclude '/assets/gameplay/*.webm' \
   --exclude '/assets/gameplay/*.mkv' --exclude '/assets/gameplay/*.mov' \

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Přehled{% endblock %}
+{% block content %}
+{% include "_rundown.html" %}
+
+<div class="overview-lower">
+  <section class="panel panel-queue" aria-labelledby="wait-title">
+    <div class="panel-head">
+      <h2 id="wait-title">Čeká na schválení</h2>
+      {% if waiting_total %}<a class="panel-link" href="/schvalovani">Vše ({{ waiting_total }})</a>{% endif %}
+    </div>
+    {% if items %}
+    <ul class="queue">
+      {% for clip, video, channel in items %}
+      <li class="queue-item" style="--ch: {{ channel.color }}" id="clip-{{ clip.id }}">
+        <img class="queue-thumb" src="/thumb/{{ clip.id }}" alt="" loading="lazy" width="54" height="96">
+        <div class="queue-text">
+          <span class="ident ident-sm">{{ channel.name }}</span>
+          <a class="queue-title" href="/schvalovani?kanal={{ channel.key }}#clip-{{ clip.id }}">{{ clip.title }}</a>
+          <span class="queue-sub num"><span>{{ "%.0f"|format(clip.duration) }}&nbsp;s</span> · <span>skóre&nbsp;{{ clip.score }}</span> · <span>{{ clip.created_at|ago }}</span></span>
+        </div>
+        <form class="queue-actions" hx-post="/klipy/{{ clip.id }}/rozhodnuti" hx-target="#clip-{{ clip.id }}" hx-swap="outerHTML" method="post" action="/klipy/{{ clip.id }}/rozhodnuti">
+          <button class="btn btn-ch btn-icon" name="rozhodnuti" value="schvalit" aria-label="Schválit {{ clip.title }}" title="Schválit">{{ icon("check") }}</button>
+          <button class="btn btn-quiet btn-icon" name="rozhodnuti" value="zahodit" aria-label="Zahodit {{ clip.title }}" title="Zahodit">{{ icon("x") }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty-note">{{ icon("inbox", 18) }} Nic nečeká. Nové shorty vznikají z epizod, které systém najde každých 6 hodin, a z knih jednou denně.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel panel-alerts" aria-labelledby="alerts-title">
+    <div class="panel-head"><h2 id="alerts-title">Upozornění</h2></div>
+    {% if alerts %}
+    <ul class="alerts">
+      {% for a in alerts %}
+      <li class="alert lvl-{{ a.level }}">
+        {{ icon("alert", 16) }}
+        <div><strong>{{ a.title }}</strong><span>{{ a.text }}{% for cmd in a.code or [] %} <code>{{ cmd }}</code>{{ " a" if not loop.last }}{% endfor %}{{ "." if a.code }}</span></div>
+        {% if a.href %}<a class="panel-link" href="{{ a.href }}">Otevřít</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty-note calm">{{ icon("check", 18) }} Vše v pořádku: worker běží, nic neselhalo, rozpočet drží.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

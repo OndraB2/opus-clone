@@ -101,6 +101,16 @@ def wiki(client: str = typer.Option(..., "--client", "-c"),
 
 
 @app.command()
+def web(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8080)):
+    """Webový panel (přehled, schvalování, plán, zdroje, náklady). Přístup jen přes Tailscale."""
+    import uvicorn
+
+    from clipper.web.app import app as web_app
+
+    uvicorn.run(web_app, host=host, port=port, log_level="warning")
+
+
+@app.command()
 def costs(month: str = typer.Option(None, help="Měsíc RRRR-MM (výchozí aktuální)")):
     """Přehled nákladů a příjmů po kanálech (proměnné z API + poměrná část fixních)."""
     from clipper import costs as c
@@ -191,6 +201,7 @@ def worker():
     sched.add_job(safe(pipeline.discover_sources), "interval", hours=6, next_run_time=_now())
     sched.add_job(safe(_cleanup_job), "interval", hours=24)
     sched.add_job(safe(pipeline.costs_job), "interval", hours=1)
+    sched.add_job(safe(pipeline.heartbeat), "interval", minutes=1, next_run_time=_now())
     notify.send("🤖 clipper worker spuštěn")
     sched.start()
 
@@ -238,32 +249,10 @@ def reject(clip_id: int):
 def retry(video_id: str, from_step: str = typer.Option(
         "auto", help="auto | transcribe | select | render – od kterého kroku znovu")):
     """Znovu zpracuje video (po chybě nebo pro nový výběr klipů)."""
-    with session() as s:
-        v = s.get(Video, video_id)
-        if v is None:
-            raise typer.BadParameter(f"Video {video_id} neexistuje")
-        v.attempts, v.error = 0, ""
-        if from_step in ("transcribe", "select"):
-            # Nový výběr: staré nepublikované klipy a jejich naplánované posty pryč.
-            for c in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status != ClipStatus.PUBLISHED)):
-                for p in s.exec(select(Post).where(Post.clip_id == c.id)):
-                    s.delete(p)
-                s.delete(c)
-        if from_step in ("transcribe", "select"):
-            (video_dir(v.id) / "scripts.json").unlink(missing_ok=True)
-        if from_step == "transcribe":
-            (video_dir(v.id) / "transcript.json").unlink(missing_ok=True)
-        if from_step == "transcribe" or (from_step == "auto" and v.status in (VideoStatus.FAILED, VideoStatus.SKIPPED)):
-            v.status = VideoStatus.DISCOVERED
-        elif from_step == "select":
-            v.status = VideoStatus.TRANSCRIBED
-        elif from_step == "render":
-            v.status = VideoStatus.SELECTED
-            for c in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status != ClipStatus.PUBLISHED)):
-                c.status = ClipStatus.PLANNED
-                s.add(c)
-        s.add(v)
-        s.commit()
+    try:
+        pipeline.reset_video(video_id, from_step)
+    except KeyError:
+        raise typer.BadParameter(f"Video {video_id} neexistuje") from None
     pipeline.process_video(video_id, force=True)
     _print_clips(video_id)
 

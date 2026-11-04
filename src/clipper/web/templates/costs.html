@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Náklady{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Náklady</h1>
+  <form class="month-form" method="get" action="/naklady">
+    <label for="mesic">Měsíc</label>
+    <select id="mesic" name="mesic" onchange="this.form.submit()">
+      {% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn btn-quiet btn-xs">Zobrazit</button></noscript>
+  </form>
+</div>
+
+{% if month == months[0] %}
+<section class="budget" aria-label="Rozpočet">
+  {% set pct = (spent_czk / cfg.budget_monthly_czk * 100) if cfg.budget_monthly_czk else 0 %}
+  <div class="budget-figures">
+    <div><span class="fig num">{{ money(total.total) }}</span><span class="fig-label">utraceno tento měsíc</span></div>
+    <div><span class="fig num">{{ money(projection) }}</span><span class="fig-label">odhad za celý měsíc</span></div>
+    {% if cfg.budget_monthly_czk %}<div><span class="fig num">{{ "{:,.0f}".format(cfg.budget_monthly_czk).replace(",", " ") }} Kč</span><span class="fig-label">rozpočet</span></div>{% endif %}
+  </div>
+  {% if cfg.budget_monthly_czk %}
+  <meter class="budget-meter {{ 'is-over' if pct > 100 }}" min="0" max="100" low="70" high="90" optimum="10" value="{{ [pct, 100]|min }}" aria-label="Čerpání rozpočtu {{ pct|round|int }} %"></meter>
+  <p class="budget-note num">{{ pct|round|int }} % rozpočtu{% if pct > 100 %} – překročeno{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<div class="table-wrap">
+<table class="table table-costs">
+  <thead><tr><th scope="col">Kanál</th>
+    {% for key, label in services %}{% if total.by_service.get(key) %}<th scope="col" class="r">{{ label }}</th>{% endif %}{% endfor %}
+    <th scope="col" class="r">Fixní</th><th scope="col" class="r">Celkem</th><th scope="col" class="r">Videí</th><th scope="col" class="r">Za video</th><th scope="col" class="r">Příjmy</th><th scope="col" class="r">Zisk</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set ch = chans.get(r.client) %}
+    <tr style="--ch: {{ ch.color if ch else '#9AA1AD' }}">
+      <th scope="row"><span class="ident ident-sm">{{ ch.name if ch else r.client }}</span></th>
+      {% for key, label in services %}{% if total.by_service.get(key) %}<td class="r num">{{ money(r.by_service.get(key, 0)) }}</td>{% endif %}{% endfor %}
+      <td class="r num">{{ money(r.fixed) }}</td>
+      <td class="r num strong">{{ money(r.total) }}</td>
+      <td class="r num">{{ r.videos }}</td>
+      <td class="r num">{{ money(r.total / r.videos) if r.videos else "–" }}</td>
+      <td class="r num">{{ money(r.income) }}</td>
+      <td class="r num {{ 'neg' if r.income - r.total < 0 else 'pos' }}">{{ money(r.income - r.total) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><th scope="row">Celkem</th>
+    {% for key, label in services %}{% if total.by_service.get(key) %}<td class="r num">{{ money(total.by_service.get(key, 0)) }}</td>{% endif %}{% endfor %}
+    <td class="r num">{{ money(total.fixed) }}</td><td class="r num strong">{{ money(total.total) }}</td><td class="r num">{{ total.videos }}</td>
+    <td class="r num">{{ money(total.total / total.videos) if total.videos else "–" }}</td><td class="r num">{{ money(total.income) }}</td>
+    <td class="r num {{ 'neg' if total.income - total.total < 0 else 'pos' }}">{{ money(total.income - total.total) }}</td></tr></tfoot>
+</table>
+</div>
+<p class="footnote">Ceny API jsou odhad z ceníků (kurz {{ cfg.usd_czk }} Kč/$); skutečnost je ve fakturách. Fixní náklady ({% for f in cfg.fixed %}{{ f.name }}{{ ", " if not loop.last }}{% endfor %}) se rozpočítávají podle dnů a dělí mezi kanály.</p>
+
+<section class="panel income" aria-labelledby="income-title" style="--ch: var(--accent)">
+  <div class="panel-head"><h2 id="income-title">Zapsat příjem</h2></div>
+  <form class="income-form" method="post" action="/naklady/prijem">
+    <label>Částka<input name="castka" type="number" step="0.01" min="0.01" required inputmode="decimal" placeholder="350"></label>
+    <label>Měna<select name="mena"><option>CZK</option><option>USD</option></select></label>
+    <label>Kanál<select name="kanal">{% for key, ch in chans.items() %}<option value="{{ key }}">{{ ch.name }}</option>{% endfor %}</select></label>
+    <label class="grow">Poznámka<input name="poznamka" type="text" maxlength="200" placeholder="YouTube listopad, affiliate…"></label>
+    <button class="btn btn-ch">{{ icon("plus") }} Zapsat</button>
+  </form>
+</section>
+{% endblock %}

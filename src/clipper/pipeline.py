@@ -341,6 +341,62 @@ def _process_video(v: Video, selector: str, force: bool) -> None:
         raise
 
 
+def reset_video(video_id: str, from_step: str = "auto") -> Video:
+    """Připraví zdroj ke zpracování znovu (od kroku). Zpracuje ho worker nebo volající.
+
+    from_step: auto | transcribe | select | render
+    """
+    with session() as s:
+        v = s.get(Video, video_id)
+        if v is None:
+            raise KeyError(video_id)
+        if from_step == "transcribe" and v.id.startswith(("book:", "wiki:", "comp:")):
+            from_step = "select"  # text je hotový, přepis se nedělá
+        v.attempts, v.error = 0, ""
+        if from_step in ("transcribe", "select"):
+            # Nový výběr: staré nepublikované klipy a jejich naplánované posty pryč.
+            for c in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status != ClipStatus.PUBLISHED)):
+                for p in s.exec(select(Post).where(Post.clip_id == c.id)):
+                    s.delete(p)
+                s.delete(c)
+            (video_dir(v.id) / "scripts.json").unlink(missing_ok=True)
+        if from_step == "transcribe":
+            (video_dir(v.id) / "transcript.json").unlink(missing_ok=True)
+        if from_step == "transcribe" or (from_step == "auto" and v.status in (VideoStatus.FAILED, VideoStatus.SKIPPED)):
+            v.status = VideoStatus.DISCOVERED
+        elif from_step == "select":
+            v.status = VideoStatus.TRANSCRIBED
+        elif from_step == "render":
+            v.status = VideoStatus.SELECTED
+            for c in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status != ClipStatus.PUBLISHED)):
+                c.status = ClipStatus.PLANNED
+                s.add(c)
+        v.updated_at = utcnow()
+        s.add(v)
+        s.commit()
+        return v
+
+
+def retry_post(post_id: int) -> Post:
+    """Selhaný upload znovu do fronty (hned, se zachovaným Idempotency-Key)."""
+    with session() as s:
+        p = s.get(Post, post_id)
+        if p is None:
+            raise KeyError(post_id)
+        p.status, p.attempts, p.error = PostStatus.SCHEDULED, 0, ""
+        p.scheduled_at = utcnow()
+        c = s.get(Clip, p.clip_id)
+        c.status = ClipStatus.SCHEDULED
+        s.add(p)
+        s.add(c)
+        s.commit()
+        return p
+
+
+def heartbeat() -> None:
+    kv_set("worker_heartbeat", utcnow().isoformat())
+
+
 def budget_paused() -> bool:
     """Po překročení měsíčního rozpočtu (config/costs.yaml) se nová videa nevyrábějí."""
     cfg = costs.config()
