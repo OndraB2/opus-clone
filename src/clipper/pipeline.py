@@ -167,6 +167,9 @@ def _route_for_approval(c: Clip, cfg: ClientConfig) -> None:
     if cfg.approval == "telegram":
         caption = f"{cfg.name} #{c.id} ({c.duration:.0f} s, skóre {c.score})\n{c.title}\n{' '.join(c.hashtags)}"
         tg = notify.send_for_approval(c.id, Path(c.file_path), caption)
+        thumb = c.payload.get("thumbnail")
+        if tg and thumb and Path(thumb).exists():
+            notify.send_photo(Path(thumb), f"🖼️ Miniatura k #{c.id} (nová: clipper thumbnail {c.id} --text \"…\")")
         if tg:
             _with_tg(c, tg)
             c.status = ClipStatus.AWAITING_APPROVAL
@@ -553,8 +556,9 @@ def publish_due() -> int:
             c = s.get(Clip, p.clip_id)
         cfg = get_client(p.client)
         try:
+            thumb = c.payload.get("thumbnail")
             resp = upload_post.upload(Path(c.file_path), cfg.publish, c.title, c.description, c.hashtags,
-                                      p.request_id, kind=c.kind)
+                                      p.request_id, kind=c.kind, thumbnail=Path(thumb) if thumb else None)
             p.request_id = resp.get("request_id") or p.request_id
             p.response = json.dumps(resp, ensure_ascii=False)[:4000]
             p.status = PostStatus.UPLOADING

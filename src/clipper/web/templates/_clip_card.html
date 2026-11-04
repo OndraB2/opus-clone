@@ -1,13 +1,20 @@
 {% from "_icons.html" import icon %}
 {# Klip čekající na schválení: video, údaje, akce na místě (htmx nahradí kartu výsledkem) #}
-<article class="clip" style="--ch: {{ channel.color }}" id="clip-{{ clip.id }}">
+{% set long = clip.kind == "longform" %}
+<article class="clip {{ 'clip-long' if long }}" style="--ch: {{ channel.color }}" id="clip-{{ clip.id }}">
   <div class="clip-media">
-    <video controls preload="none" playsinline poster="/thumb/{{ clip.id }}" src="/media/{{ clip.id }}" aria-label="Náhled: {{ clip.title }}"></video>
+    {% if long and clip.payload.get("thumbnail") %}
+    <figure class="clip-thumb">
+      <img src="/thumb/{{ clip.id }}" alt="Miniatura: {{ clip.title }}" loading="lazy" width="360" height="203">
+      <figcaption>Miniatura na YouTube · jiná: <code>clipper thumbnail {{ clip.id }} --text "…"</code></figcaption>
+    </figure>
+    {% endif %}
+    <video controls preload="none" playsinline {% if not long %}poster="/thumb/{{ clip.id }}"{% endif %} src="/media/{{ clip.id }}" aria-label="Náhled: {{ clip.title }}"></video>
   </div>
   <div class="clip-body">
     <div class="clip-meta">
       <span class="ident ident-sm">{{ channel.name }}</span>
-      <span class="num">{{ "%.0f"|format(clip.duration) }} s</span>
+      <span class="num">{% if long %}{{ "%.0f"|format(clip.duration / 60) }} min{% else %}{{ "%.0f"|format(clip.duration) }} s{% endif %}</span>
       <span class="num" title="Odhad Claude, jak silný short je (1–100)">skóre {{ clip.score }}</span>
       {% if clip.kind == "longform" %}<span class="tag">dlouhé video</span>{% endif %}
     </div>

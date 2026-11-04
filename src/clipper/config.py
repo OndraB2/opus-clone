@@ -154,6 +154,16 @@ class WikiConfig(BaseModel):
     min_article_chars: int = 8000  # kratší články nemají dost látky
 
 
+class ThumbnailConfig(BaseModel):
+    """Miniatura dlouhých videí (1280×720): stock fotka + krátký text v barvách kanálu."""
+
+    enabled: bool = True
+    font: Path = Path("assets/brand/fonts/Montserrat.ttf")
+    font_weight: str = "Black"  # pojmenovaná varianta variabilního fontu
+    uppercase: bool = True
+    logo: Path | None = Path("assets/brand/logo_mark_transparent.png")
+
+
 class ExplainerConfig(BaseModel):
     """Vlastní videa: nápad z podcastu → původní scénář → AI hlas → záběry na pozadí."""
 
@@ -181,6 +191,7 @@ class ExplainerConfig(BaseModel):
     cta: str = "Follow for more ideas like this."
     longform: LongformConfig = Field(default_factory=LongformConfig)
     wiki: WikiConfig = Field(default_factory=WikiConfig)
+    thumbnail: ThumbnailConfig = Field(default_factory=ThumbnailConfig)
 
 
 class ClientConfig(BaseModel):

@@ -30,6 +30,11 @@ explainer:
   background: stock           # záběry k tématu (Pixabay); Minecraft se ke stoicismu nehodí
   layout: full
   music_dir: assets/music/stoic       # ambient / klavír / smyčce, instrumentální
+  thumbnail:                # miniatury dlouhých videí v antickém stylu kanálu
+    font: assets/brand/fonts/Cinzel.ttf
+    font_weight: Black
+    uppercase: false        # Cinzel má kapitálky sám
+    logo: assets/brand/stoic/logo_mark_transparent.png
   music_volume: 0.10
   cta: "Follow Marble Mind for a Stoic idea every day."
   longform:

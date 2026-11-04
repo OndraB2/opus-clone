@@ -489,6 +489,10 @@ def media(clip_id: int):
 @app.get("/thumb/{clip_id}")
 def thumb(clip_id: int):
     src = _clip_file(clip_id)
+    with session() as s:
+        custom = (s.get(Clip, clip_id).payload or {}).get("thumbnail")
+    if custom and Path(custom).exists() and Path(custom).resolve().parent == src.parent:
+        return FileResponse(custom, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
     out = get_settings().data_dir / "thumbs" / f"{clip_id}.jpg"
     if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
         out.parent.mkdir(parents=True, exist_ok=True)

@@ -92,6 +92,18 @@ def send_for_approval(clip_id: int, video: Path, caption: str) -> dict | None:
             "caption": caption[:1000]}
 
 
+def send_photo(photo: Path, caption: str = "") -> None:
+    chat = get_settings().telegram_chat_id
+    if not _api("sendPhoto") or not chat:
+        return
+    try:
+        with photo.open("rb") as f:
+            _call("sendPhoto", data={"chat_id": chat, "caption": caption[:1000]},
+                  files={"photo": (photo.name, f, "image/jpeg")}, timeout=60)
+    except (TelegramError, OSError) as e:
+        log.warning("Odeslání fotky selhalo: %s", e)
+
+
 def update_status(tg: dict | None, line: str) -> None:
     """Upraví zprávu se schvalovaným klipem: pod původní popisek dá aktuální stav, tlačítka zmizí."""
     if not tg or not tg.get("message_id") or not _api("editMessageCaption"):

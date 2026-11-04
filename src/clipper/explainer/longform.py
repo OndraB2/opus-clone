@@ -14,6 +14,7 @@ from clipper.db import Clip, ClipKind, ClipStatus, Video, VideoStatus, select, s
 from clipper.download import video_dir
 from clipper.explainer.produce import produce
 from clipper.explainer.scripts import Line
+from clipper.explainer.thumbnail import make_thumbnail
 
 log = logging.getLogger(__name__)
 
@@ -128,11 +129,17 @@ def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: 
         script.description, "Chapters:\n" + chapters, sources_block,
         "\n".join(["Narration: AI voice. " + credits, *res.gameplay_credits])] if x)
 
+    payload = script.model_dump()
+    if cfg.explainer.thumbnail.enabled:
+        try:
+            payload["thumbnail"] = str(make_thumbnail(cfg, out, script.title, script.description))
+        except Exception:  # noqa: BLE001 – bez miniatury video vyjde i tak (YouTube vybere snímek)
+            log.exception("Miniatura pro %s selhala", vid)
     with session() as s:
         clip = Clip(video_id=vid, idx=1, kind=ClipKind.LONGFORM, start=0, end=res.duration,
                     score=score, title=script.title, description=description,
                     hashtags_json=json.dumps(script.hashtags), file_path=str(out),
-                    payload_json=script.model_dump_json(), status=ClipStatus.RENDERED)
+                    payload_json=json.dumps(payload), status=ClipStatus.RENDERED)
         s.add(clip)
         s.commit()
         s.refresh(clip)

@@ -45,7 +45,7 @@
     <ul class="queue">
       {% for clip, video, channel in items %}
       <li class="queue-item" style="--ch: {{ channel.color }}" id="clip-{{ clip.id }}">
-        <img class="queue-thumb" src="/thumb/{{ clip.id }}" alt="" loading="lazy" width="54" height="96">
+        <img class="queue-thumb {{ 'is-long' if clip.kind == 'longform' }}" src="/thumb/{{ clip.id }}" alt="" loading="lazy" width="54" height="96">
         <div class="queue-text">
           <span class="ident ident-sm">{{ channel.name }}</span>
           <a class="queue-title" href="/schvalovani?kanal={{ channel.key }}#clip-{{ clip.id }}">{{ clip.title }}</a>

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
@@ -72,17 +73,23 @@ def form_data(fields: list[tuple[str, str]]) -> dict[str, str | list[str]]:
 
 
 def upload(video: Path, cfg: PublishConfig, title: str, description: str, hashtags: list[str],
-           request_id: str, kind: str = "cut") -> dict:
+           request_id: str, kind: str = "cut", thumbnail: Path | None = None) -> dict:
+    """`thumbnail` = vlastní miniatura pro YouTube (JPG ≤ 2 MB, kanál musí být ověřený telefonem)."""
     fields = build_fields(cfg, title, description, hashtags, request_id, kind)
+    if thumbnail and not (("platform[]", "youtube") in fields and thumbnail.exists()):
+        thumbnail = None
     if get_settings().dry_run:
-        log.info("[DRY RUN] Upload-Post %s: %s", video.name, fields)
+        log.info("[DRY RUN] Upload-Post %s (miniatura %s): %s", video.name, thumbnail, fields)
         return {"success": True, "dry_run": True, "request_id": request_id}
-    with video.open("rb") as f:
+    with ExitStack() as stack:
+        files = {"video": (video.name, stack.enter_context(video.open("rb")), "video/mp4")}
+        if thumbnail:
+            files["thumbnail"] = (thumbnail.name, stack.enter_context(thumbnail.open("rb")), "image/jpeg")
         r = httpx.post(
             f"{BASE}/upload",
             headers=_headers({"Idempotency-Key": request_id}),
             data=form_data(fields),
-            files={"video": (video.name, f, "video/mp4")},
+            files=files,
             timeout=httpx.Timeout(600, connect=30),
         )
     if r.status_code >= 400:
@@ -91,6 +98,20 @@ def upload(video: Path, cfg: PublishConfig, title: str, description: str, hashta
     if not data.get("success", False):
         raise RuntimeError(f"Upload-Post odmítl upload: {json.dumps(data)[:500]}")
     return data
+
+
+def set_youtube_thumbnail(cfg: PublishConfig, video_id: str, thumbnail: Path) -> dict:
+    """Vymění miniaturu u už zveřejněného YouTube videa."""
+    if get_settings().dry_run:
+        log.info("[DRY RUN] miniatura %s → %s", thumbnail, video_id)
+        return {"success": True, "dry_run": True}
+    with thumbnail.open("rb") as f:
+        r = httpx.post(f"{BASE}/uploadposts/youtube/thumbnail", headers=_headers(),
+                       data={"user": cfg.profile, "video_id": video_id},
+                       files={"thumbnail": (thumbnail.name, f, "image/jpeg")}, timeout=120)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Upload-Post {r.status_code}: {r.text[:300]}")
+    return r.json()
 
 
 def status(request_id: str) -> dict:

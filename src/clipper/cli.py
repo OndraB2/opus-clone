@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 import typer
 from dotenv import load_dotenv
@@ -98,6 +99,41 @@ def wiki(client: str = typer.Option(..., "--client", "-c"),
     pipeline._save(clip)
     typer.echo(f"#{clip.id} {clip.title} ({clip.duration / 60:.1f} min) [{clip.status}]\n{clip.file_path}")
     typer.echo(clip.description)
+
+
+@app.command()
+def thumbnail(clip_id: int, text: str = typer.Option(None, help="Vlastní text (jinak navrhne Claude)")):
+    """Nová miniatura dlouhého videa. U už zveřejněného videa ji rovnou vymění na YouTube."""
+    import json as _json
+
+    from clipper import costs, notify
+    from clipper.db import Clip, Post, PostStatus, Video, select, session
+    from clipper.explainer.thumbnail import make_thumbnail
+    from clipper.publish import upload_post
+
+    with session() as s:
+        c = s.get(Clip, clip_id)
+        v = s.get(Video, c.video_id) if c else None
+        post = s.exec(select(Post).where(Post.clip_id == clip_id, Post.status == PostStatus.PUBLISHED)).first()
+    if not c or not v:
+        raise typer.BadParameter(f"Klip #{clip_id} neexistuje")
+    cfg = get_client(v.client)
+    with costs.context(cfg.name, f"thumbnail:{clip_id}"):
+        out = make_thumbnail(cfg, Path(c.file_path), c.title, c.payload.get("description") or c.description,
+                             text=text)
+    with session() as s:
+        c = s.get(Clip, clip_id)
+        c.payload_json = _json.dumps({**c.payload, "thumbnail": str(out)})
+        s.add(c)
+        s.commit()
+    typer.echo(f"Miniatura: {out}")
+    notify.send_photo(out, f"🖼️ Nová miniatura k #{clip_id}")
+    if post:  # už venku → vyměnit na YouTube
+        ids = [r.get("platform_post_id") for r in (_json.loads(post.response or "{}").get("results") or [])
+               if r.get("platform") == "youtube" and r.get("platform_post_id")]
+        if ids:
+            upload_post.set_youtube_thumbnail(cfg.publish, ids[0], out)
+            typer.echo(f"Vyměněno na YouTube: https://youtube.com/watch?v={ids[0]}")
 
 
 @app.command()
