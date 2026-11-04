@@ -138,7 +138,7 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
 - Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.
 - Nepoužívá se audio ani video z podcastu a nenapodobuje se hlas hosta. Popisek uvádí zdroj nápadu („Idea inspired by…“) a AI hlas.
 - U AI obsahu se posílá označení `is_aigc` (TikTok) a `is_ai_generated` (Instagram).
-- Gameplay jen vlastní nahrávky nebo licencované. Hudba royalty-free (např. YouTube Audio Library) do `assets/music/`.
+- Gameplay jen vlastní nahrávky nebo licencované. Hudba royalty-free (např. YouTube Audio Library), pro každý kanál vlastní složka: `assets/music/distilled/` a `assets/music/stoic/`.
 - YouTube trestá masově vyráběný, šablonovitý obsah („inauthentic content“). Proto se střídají hlasy, nápady se neopakují (deduplikace) a slabé scénáře se zahazují. Ze začátku doporučuju `approval: telegram`.
 
 **Cena:** zhruba 0,07–0,08 $ za short (Claude ~0,30 $ na epizodu ÷ ~4 scénáře, OpenAI TTS ~0,01 $, Groq ~0,002 $). Long-form vyjde zhruba na 0,20 $.

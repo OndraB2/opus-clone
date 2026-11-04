@@ -29,7 +29,7 @@ explainer:
   voice_instructions: "Calm, deep, measured storyteller. Unhurried but not slow; pause briefly before the key insight."
   background: stock           # záběry k tématu (Pixabay); Minecraft se ke stoicismu nehodí
   layout: full
-  music_dir: assets/music
+  music_dir: assets/music/stoic       # ambient / klavír / smyčce, instrumentální
   music_volume: 0.10
   cta: "Follow Marble Mind for a Stoic idea every day."
   longform:

@@ -30,7 +30,7 @@ explainer:
   layout: full              # full | split (nahoře záběry k tématu, dole souvislý gameplay)
   gameplay_dir: assets/gameplay
   gameplay_ratio: 0.3
-  music_dir: assets/music   # volitelně: royalty-free hudba (YouTube Audio Library)
+  music_dir: assets/music/distilled   # hudba jen pro tento kanál (lo-fi / corporate, instrumentální)
   music_volume: 0.12
   cta: "Follow Distilled Ideas for one big idea every day."
   longform:

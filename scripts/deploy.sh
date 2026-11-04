@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."
 
 echo "==> Docker na serveru"
 ssh "$HOST" 'command -v docker >/dev/null || (curl -fsSL https://get.docker.com | sh)'
-ssh "$HOST" "mkdir -p $DIR/data $DIR/inbox $DIR/assets/gameplay $DIR/assets/music"
+ssh "$HOST" "mkdir -p $DIR/data $DIR/inbox $DIR/assets/gameplay $DIR/assets/music/distilled $DIR/assets/music/stoic"
 
 echo "==> Kód a konfigurace"
 # --delete maže na serveru jen soubory, které tu nejsou; vyloučené cesty (data, gameplay, .env) nechá být

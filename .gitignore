@@ -7,9 +7,10 @@ inbox/
 cookies*.txt
 # velká média: na server se kopírují zvlášť (scp/rsync), do gitu nepatří
 assets/gameplay/*
-assets/music/*
+assets/music/**
+!assets/music/*/
 !assets/gameplay/.gitkeep
-!assets/music/.gitkeep
+!assets/music/**/.gitkeep
 !assets/gameplay/*.txt
 
 .claude/*
