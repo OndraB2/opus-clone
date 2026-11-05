@@ -54,9 +54,9 @@ subtitles:
 approval: telegram
 
 publish:
-  enabled: false              # zapnout až po založení kanálu a profilu v Upload-Post
+  enabled: true
   profile: "MarbleMind"       # název profilu v Upload-Post (Basic = až 5 profilů)
-  platforms: [youtube]
+  platforms: [youtube, instagram]   # oba připojené v profilu MarbleMind
   youtube_privacy: public
   timezone: America/New_York
   slots: ["07:00", "11:00", "15:00", "21:00"]
