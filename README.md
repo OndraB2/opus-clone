@@ -106,6 +106,8 @@ Zpracování fronty, schvalování, plánování a publikace běží průběžn�
 
 **Miniatury dlouhých videí:** ke každému long-formu vznikne `thumbnail.jpg` (1280×720). Claude navrhne 2–4 slova (≈ 0,005 $), pozadí je stock fotka k tématu (Pixabay/Pexels), písmo a logo podle `explainer.thumbnail` kanálu. Miniatura přijde do Telegramu spolu s videem a odešle se s ním na YouTube (kanál musí být ověřený telefonem: youtube.com/verify). Jiná miniatura: `clipper thumbnail <ID> [--text "VLASTNÍ TEXT"]`, u už zveřejněného videa ji rovnou vymění.
 
+**Cover Reelů na Instagramu:** ke každému shortu kanálu s Instagramem vznikne `short_N.cover.jpg` – čistý první záběr (bez titulků) a název uprostřed, aby se vešel do mřížky profilu (ořez 3:4). Zdarma, bez Claude; odešle se jako `cover_image`.
+
 **Automatické hledání zdrojů (`sources.discover`):** zdroje nemusíš vybírat ručně. Worker denně v 6:00 pražského času (pojistka ve 12:00 a 18:00, když ráno nic nenašel):
 1. načte top podcasty v kategoriích (žebříčky Apple Podcasts, nebo trending z Podcast Index),
 2. z jejich RSS vezme epizody z posledních dní (bez trailerů a krátkých dílů),

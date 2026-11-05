@@ -259,8 +259,15 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         c.end = c.start + res.duration
         c.description = explainer_description(p.get("description", ""), [(source_label(v), public_source_url(v))], res.credits,
                                               res.gameplay_credits)
-        c.payload_json = json.dumps({**p, "voice": res.voice, "gameplay": res.gameplay_segment},
-                                    ensure_ascii=False)
+        extra = {"voice": res.voice, "gameplay": res.gameplay_segment}
+        if "instagram" in cfg.publish.platforms:
+            try:  # cover pro mřížku profilu na Instagramu (zdarma, bez Claude)
+                from clipper.explainer.thumbnail import make_cover
+
+                extra["cover"] = str(make_cover(cfg, res.clean_frame, res.file, c.title))
+            except Exception:  # noqa: BLE001 – bez coveru vybere snímek Instagram
+                log.exception("Cover pro klip #%s selhal", c.id)
+        c.payload_json = json.dumps({**p, **extra}, ensure_ascii=False)
         c.status = ClipStatus.RENDERED
         _route_for_approval(c, cfg)
         _save(c)
@@ -556,9 +563,10 @@ def publish_due() -> int:
             c = s.get(Clip, p.clip_id)
         cfg = get_client(p.client)
         try:
-            thumb = c.payload.get("thumbnail")
+            thumb, cover = c.payload.get("thumbnail"), c.payload.get("cover")
             resp = upload_post.upload(Path(c.file_path), cfg.publish, c.title, c.description, c.hashtags,
-                                      p.request_id, kind=c.kind, thumbnail=Path(thumb) if thumb else None)
+                                      p.request_id, kind=c.kind, thumbnail=Path(thumb) if thumb else None,
+                                      cover=Path(cover) if cover else None)
             p.request_id = resp.get("request_id") or p.request_id
             p.response = json.dumps(resp, ensure_ascii=False)[:4000]
             p.status = PostStatus.UPLOADING

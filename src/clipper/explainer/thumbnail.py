@@ -142,16 +142,17 @@ def _wrap(words: list[str], font: ImageFont.FreeTypeFont, max_w: int) -> list[st
     return lines
 
 
-def _layout(cfg: ClientConfig, text: str, max_w: int, max_h: int) -> tuple[ImageFont.FreeTypeFont, list[str]]:
-    """Největší písmo, při kterém se text vejde do 3 řádků v daném prostoru."""
+def _layout(cfg: ClientConfig, text: str, max_w: int, max_h: int, max_lines: int = 3,
+            sizes: range = range(190, 70, -6)) -> tuple[ImageFont.FreeTypeFont, list[str]]:
+    """Největší písmo, při kterém se text vejde do `max_lines` řádků v daném prostoru."""
     words = text.split()
-    for size in range(190, 70, -6):
+    for size in sizes:
         font = _font(cfg, size)
         lines = _wrap(words, font, max_w)
-        if len(lines) <= 3 and all(font.getlength(ln) <= max_w for ln in lines) \
+        if len(lines) <= max_lines and all(font.getlength(ln) <= max_w for ln in lines) \
                 and len(lines) * size * 1.02 <= max_h:
             return font, lines
-    font = _font(cfg, 72)
+    font = _font(cfg, sizes[-1])
     return font, _wrap(words, font, max_w)
 
 
@@ -225,4 +226,90 @@ def make_thumbnail(cfg: ClientConfig, video: Path, title: str, description: str,
     bg = stock_photo(plan.queries) or video_frame(video)
     out = compose_thumbnail(cfg, bg, plan.text, plan.accent, video.parent / "thumbnail.jpg")
     log.info("Miniatura: „%s“ → %s", plan.text, out)
+    return out
+
+
+# ---------------------------------------------------------------- cover pro Instagram Reels
+
+CW, CH = 1080, 1920
+SAFE_H = CW * 4 // 3  # mřížka profilu ořízne Reel na 3:4 kolem středu → text jen sem
+
+
+def extract_frame(src: Path, at: float) -> Image.Image | None:
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "f.jpg"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, at):.2f}", "-i", str(src),
+                            "-frames:v", "1", "-q:v", "2", str(out)], check=True)
+            img = Image.open(out).convert("RGB")
+            img.load()
+            return img
+    except Exception as e:  # noqa: BLE001
+        log.warning("Cover: snímek z %s selhal: %s", src.name, e)
+        return None
+
+
+def _accent_word(text: str) -> str:
+    """Bez Claude: slovo s číslem/měnou, jinak nejdelší slovo."""
+    words = [w.strip(".,!?:;\"'") for w in text.split()]
+    return next((w for w in words if any(ch.isdigit() or ch in "$€£%" for ch in w)), max(words, key=len, default=""))
+
+
+def compose_cover(cfg: ClientConfig, bg: Image.Image | None, title: str, out: Path) -> Path:
+    """Cover 1080×1920: čistý záběr z videu + název uprostřed (čitelný i v mřížce profilu 3:4)."""
+    tc = cfg.explainer.thumbnail
+    color = cfg.color or "#FFD400"
+    text = title.upper() if tc.uppercase else title
+    accent = _accent_word(text)
+
+    if bg is None:
+        bg = Image.new("RGB", (CW, CH), "#15171c")
+    scale = max(CW / bg.width, CH / bg.height)
+    img = bg.resize((round(bg.width * scale), round(bg.height * scale)), Image.LANCZOS)
+    x, y = (img.width - CW) // 2, (img.height - CH) // 2
+    img = img.crop((x, y, x + CW, y + CH))
+    img = ImageEnhance.Color(ImageEnhance.Contrast(img).enhance(1.1)).enhance(1.1)
+    img = Image.blend(img, Image.new("RGB", (CW, CH), "black"), 0.45)  # ztmavit → text vynikne
+
+    max_w = CW - 2 * 90
+    font, lines = _layout(cfg, text, max_w, int(SAFE_H * 0.62), max_lines=6, sizes=range(150, 60, -4))
+    size = font.size
+    line_h = int(size * 1.08)
+    block_h = line_h * len(lines)
+    y0 = (CH - block_h) // 2
+
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((CW // 2 - 70, y0 - 50, CW // 2 + 70, y0 - 36), fill=color)
+
+    shadow = Image.new("L", (CW, CH), 0)
+    sd = ImageDraw.Draw(shadow)
+    for i, ln in enumerate(lines):
+        sd.text(((CW - font.getlength(ln)) / 2 + 5, y0 + i * line_h + 7), ln, font=font, fill=210)
+    img = Image.composite(Image.new("RGB", (CW, CH), "black"), img, shadow.filter(ImageFilter.GaussianBlur(10)))
+
+    draw = ImageDraw.Draw(img)
+    stroke = max(3, size // 24)
+    for i, ln in enumerate(lines):
+        x = (CW - font.getlength(ln)) / 2
+        for w in ln.split(" "):
+            fill = color if accent and w.strip(".,!?:;\"'") == accent else "#FFFFFF"
+            draw.text((x, y0 + i * line_h), w, font=font, fill=fill, stroke_width=stroke, stroke_fill="#000000")
+            x += font.getlength(w + " ")
+
+    if tc.logo and Path(tc.logo).exists():
+        logo = Image.open(tc.logo).convert("RGBA")
+        logo.thumbnail((120, 120), Image.LANCZOS)
+        ly = min(y0 + block_h + 60, (CH + SAFE_H) // 2 - logo.height - 40)
+        img.paste(logo, ((CW - logo.width) // 2, ly), logo)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out, "JPEG", quality=90, optimize=True, progressive=True)
+    return out
+
+
+def make_cover(cfg: ClientConfig, frame_src: dict | None, video: Path, title: str) -> Path:
+    """Cover vedle shortu (short_N.cover.jpg). `frame_src` = {"path", "at"} čistého záběru bez titulků."""
+    bg = extract_frame(Path(frame_src["path"]), frame_src["at"]) if frame_src else None
+    out = compose_cover(cfg, bg, title, video.with_suffix(".cover.jpg"))
+    log.info("Cover: %s", out.name)
     return out

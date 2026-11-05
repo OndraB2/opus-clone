@@ -28,6 +28,7 @@ class Produced:
     line_times: list[tuple[float, float]]
     gameplay_credits: list[str] = field(default_factory=list)
     gameplay_segment: dict | None = None  # {"file", "start"} – pro přerenderování stejným úsekem
+    clean_frame: dict | None = None  # {"path", "at"} – záběr bez titulků (cover pro Instagram)
 
 
 def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[float, float]],
@@ -105,4 +106,13 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     compose(shots, voice, ass, out, width, height, pick_music(ex.music_dir, seed), ex.music_volume,
             bottom=bottom)
     return Produced(out, total, voice_name, picker.credits, times, picker.gameplay_credits,
-                    picker.gameplay_segment)
+                    picker.gameplay_segment, _clean_frame(shots))
+
+
+def _clean_frame(shots: list[tuple[Shot, float, float]]) -> dict | None:
+    """První záběr k tématu (stock má přednost před gameplayem) – pozadí pro cover bez titulků."""
+    real = [sh for sh, _, _ in shots if sh.path and sh.path.exists()]
+    pick = next((sh for sh in real if not sh.pending and sh.credit), real[0] if real else None)
+    if not pick:
+        return None
+    return {"path": str(pick.path), "at": round(pick.offset + min(1.0, pick.duration / 2), 2)}

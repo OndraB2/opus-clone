@@ -26,3 +26,14 @@ def test_compose_thumbnail_sizes(tmp_path: Path):
 def test_compose_thumbnail_without_background(tmp_path: Path):
     out = compose_thumbnail(_cfg("Cinzel.ttf", None, "#E8C27A"), None, "The Emperor's Diary", "Diary", tmp_path / "t.jpg")
     assert Image.open(out).size == (W, H)
+
+
+def test_compose_cover_fits_profile_grid(tmp_path: Path):
+    from clipper.explainer.thumbnail import CH, CW, _accent_word, compose_cover
+
+    cfg = _cfg("Montserrat.ttf", "assets/brand/logo_mark_transparent.png", "#FFD400")
+    out = compose_cover(cfg, Image.new("RGB", (1920, 1080), "#884422"),
+                        "If AI Can Clone Any App, Why Isn't Software Dying?", tmp_path / "c.jpg")
+    assert Image.open(out).size == (CW, CH)
+    assert _accent_word("THE $9 BILLION LIE") == "$9"
+    assert _accent_word("WHY SMART CEOS AVOID BETS") == "SMART"

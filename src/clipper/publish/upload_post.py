@@ -73,18 +73,24 @@ def form_data(fields: list[tuple[str, str]]) -> dict[str, str | list[str]]:
 
 
 def upload(video: Path, cfg: PublishConfig, title: str, description: str, hashtags: list[str],
-           request_id: str, kind: str = "cut", thumbnail: Path | None = None) -> dict:
-    """`thumbnail` = vlastní miniatura pro YouTube (JPG ≤ 2 MB, kanál musí být ověřený telefonem)."""
+           request_id: str, kind: str = "cut", thumbnail: Path | None = None,
+           cover: Path | None = None) -> dict:
+    """`thumbnail` = vlastní miniatura pro YouTube (JPG ≤ 2 MB, kanál musí být ověřený telefonem),
+    `cover` = úvodní obrázek Reelu na Instagramu (JPG ≤ 8 MB, hlavně pro mřížku profilu)."""
     fields = build_fields(cfg, title, description, hashtags, request_id, kind)
     if thumbnail and not (("platform[]", "youtube") in fields and thumbnail.exists()):
         thumbnail = None
+    if cover and not (("platform[]", "instagram") in fields and cover.exists()):
+        cover = None
     if get_settings().dry_run:
-        log.info("[DRY RUN] Upload-Post %s (miniatura %s): %s", video.name, thumbnail, fields)
+        log.info("[DRY RUN] Upload-Post %s (miniatura %s, cover %s): %s", video.name, thumbnail, cover, fields)
         return {"success": True, "dry_run": True, "request_id": request_id}
     with ExitStack() as stack:
         files = {"video": (video.name, stack.enter_context(video.open("rb")), "video/mp4")}
         if thumbnail:
             files["thumbnail"] = (thumbnail.name, stack.enter_context(thumbnail.open("rb")), "image/jpeg")
+        if cover:
+            files["cover_image"] = (cover.name, stack.enter_context(cover.open("rb")), "image/jpeg")
         r = httpx.post(
             f"{BASE}/upload",
             headers=_headers({"Idempotency-Key": request_id}),
