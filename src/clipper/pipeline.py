@@ -17,6 +17,7 @@ from clipper.config import ClientConfig, get_client, load_clients
 from clipper.db import (Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, kv_get, kv_set,
                         select, session, utcnow)
 from clipper.download import extract_audio, fetch_info, fetch_section, is_local, probe, video_dir
+from clipper.experiments import rotation
 from clipper.ingest import books, folder, youtube_rss
 from clipper.publish import upload_post
 from clipper.publish.schedule import next_slots
@@ -202,11 +203,17 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
     scripts = filter_scripts(raw, t, cfg)
     if not scripts:
         raise RuntimeError("Žádný scénář neprošel kontrolou kvality/originality")
+    backgrounds = rotation(cfg.explainer.experiments.background, len(scripts))
     with session() as s:
         for old in s.exec(select(Clip).where(Clip.video_id == v.id, Clip.status == ClipStatus.PLANNED)):
             s.delete(old)
         for i, sc in enumerate(scripts, 1):
             payload = {**sc.model_dump(), "source_title": source_label(v), "source_url": public_source_url(v)}
+            exp = {"hook": sc.hook_style} if sc.hook_style else {}
+            if backgrounds:
+                exp["background"] = backgrounds[i - 1]
+            if exp:
+                payload["exp"] = exp  # varianty experimentů (vyhodnocení v panelu → Experimenty)
             s.add(Clip(video_id=v.id, idx=i, kind=ClipKind.SHORT, start=sc.source_ts, end=sc.source_ts,
                        score=sc.score, hook_text=sc.lines[0].text, title=sc.title,
                        description=sc.description, hashtags_json=json.dumps(sc.hashtags, ensure_ascii=False),
@@ -254,7 +261,7 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         lines = [ln["text"] for ln in p["lines"]] + [cfg.explainer.cta]
         broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]]
         res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0,
-                      gameplay_hint=p.get("gameplay"))
+                      gameplay_hint=p.get("gameplay"), background=(p.get("exp") or {}).get("background"))
         c.file_path = str(res.file)
         c.end = c.start + res.duration
         c.description = explainer_description(p.get("description", ""), [(source_label(v), public_source_url(v))], res.credits,

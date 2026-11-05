@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import json
 import subprocess
+import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from clipper import costs, pipeline
+from clipper import costs, experiments, pipeline
 from clipper.config import ClientConfig, get_settings, load_clients
 from clipper.db import (Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, kv_get, select,
                         session, utcnow)
@@ -61,6 +63,8 @@ templates.env.filters["ago"] = ago
 templates.env.filters["tz"] = ZoneInfo
 templates.env.globals["money"] = costs.money
 templates.env.globals["DAYS_CS"] = DAYS_CS
+templates.env.globals["exp_label"] = experiments.label
+templates.env.globals["EXPERIMENTS"] = experiments.EXPERIMENTS
 templates.env.globals["CLIP_STATUS"] = {
     "planned": "Naplánováno", "rendered": "Vyrobeno", "awaiting_approval": "Čeká na schválení",
     "approved": "Schváleno", "scheduled": "Ve vysílacím plánu", "published": "Publikováno",
@@ -372,6 +376,25 @@ def sources(request: Request):
             counts.setdefault(c.video_id, {}).setdefault(c.status, 0)
             counts[c.video_id][c.status] += 1
     return render(request, "sources.html", videos=videos, counts=counts, chans=chans, kind=source_kind)
+
+
+@app.get("/experimenty", response_class=HTMLResponse)
+def experiments_page(request: Request, nacteno: int | None = None, nasich: int | None = None,
+                     chyba: str | None = None):
+    chans = {c.key: c for c in channels()}
+    return render(request, "experiments.html", reports=experiments.report(), chans=chans,
+                  last=experiments.last_import(), min_n=experiments.MIN_N, loaded=nacteno, ours=nasich,
+                  error=chyba)
+
+
+@app.post("/experimenty/import")
+async def experiments_import(soubor: UploadFile = File(...)):
+    data = await soubor.read()
+    try:
+        matched, total = experiments.import_stats(experiments.parse_export(data, soubor.filename or ""))
+    except (ValueError, UnicodeDecodeError, zipfile.BadZipFile) as e:
+        return RedirectResponse(f"/experimenty?chyba={quote(str(e)[:200])}", status_code=303)
+    return RedirectResponse(f"/experimenty?nacteno={total}&nasich={matched}", status_code=303)
 
 
 @app.get("/naklady", response_class=HTMLResponse)

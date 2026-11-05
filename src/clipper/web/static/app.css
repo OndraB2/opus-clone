@@ -414,3 +414,27 @@ label { display: grid; gap: 6px; font-size: var(--fs-xs); font-weight: 600; colo
   .chart { overflow-x: auto; }
   .chart svg { min-width: 680px; }
 }
+
+/* ---------------------------------------------------------------- experimenty */
+.tag-exp { font-size: 10px; font-weight: 700; padding: 0 5px; color: var(--text-2); border-style: dashed; white-space: nowrap; }
+.exp-list { display: grid; gap: 16px; margin-bottom: 20px; }
+.exp .panel-head { flex-wrap: wrap; }
+.exp h2 .ident { margin-right: 6px; vertical-align: 2px; }
+.exp .table-wrap { background: transparent; }
+.exp-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 650; color: var(--muted); }
+.exp-state.is-ready { color: var(--ok); }
+.exp-state svg { width: 14px; height: 14px; }
+.th-sub { display: block; font-weight: 500; font-size: 10px; color: var(--muted); }
+.exp tr.is-leader th[scope="row"] { color: var(--text); }
+.exp tr.is-leader { box-shadow: inset 3px 0 0 var(--ch); }
+.exp-lead { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--ch) 18%, transparent); color: var(--ch); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.exp-flash { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: var(--radius); background: var(--panel); font-size: var(--fs-sm); }
+.exp-flash.is-error { border-left-color: var(--fail); }
+.exp-steps { margin: 0 0 14px; padding-left: 20px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.6; max-width: 80ch; }
+.exp-list > .exp { min-width: 0; }
+.exp .table th:first-child, .exp .table td:first-child { padding-left: 14px; }
+@media (max-width: 640px) {
+  .exp .table th, .exp .table td { padding: 9px 8px; }
+  .exp .table th:first-child { padding-left: 12px; }
+  .exp .table th:nth-child(3), .exp .table td:nth-child(3) { display: none; } /* „S daty“ – je i ve stavu nahoře */
+}

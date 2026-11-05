@@ -38,6 +38,7 @@ Bez `ANTHROPIC_API_KEY` se použije jednoduchý heuristický výběr (okna kolem
 | `clipper status` | přehled videí, klipů a plánu publikace |
 | `clipper approve <id>` / `reject <id>` | ruční schválení / zahození klipu |
 | `clipper retry <video_id> --from-step select` | nový výběr klipů (nebo `transcribe` / `render`) |
+| `clipper import-stats <zip\|csv>` / `clipper experiments` | statistiky ze Studia → vyhodnocení experimentů u shortů |
 | `--dry-run` (před příkazem) | nic se nepublikuje, upload se jen zaloguje |
 
 ## Nový klient
@@ -194,6 +195,26 @@ clipper income 350 -c mychannel --note "YouTube listopad"   # příjem (CZK, neb
 - **Každou neděli po 20:00** přijde na Telegram souhrn: týden, měsíc zatím a odhad za celý měsíc.
 - **Po překročení `budget_monthly_czk`** přijde varování. S `pause_on_budget: true` se navíc zastaví výroba nových videí, publikace schválených běží dál.
 - **Ceny jsou odhad z ceníků.** Jednou měsíčně je porovnej s fakturami (console.anthropic.com, platform.openai.com, console.groq.com).
+
+## Experimenty u shortů
+
+Každý short dostane náhodně (ale vyváženě) jednu variantu každého zapnutého experimentu. Varianta je vidět jako štítek u klipu ve schvalování a v plánu. Zapíná se v configu kanálu:
+
+```yaml
+explainer:
+  experiments:
+    hook: [question, number, contrarian]   # první věta; k dispozici i story
+    background: [gameplay, stock]          # přepíše background u shortů (dlouhá videa beze změny)
+```
+
+**Hook (háček)** se přiděluje už při psaní scénářů: Claude dostane pro každý scénář předepsaný typ první věty. **Background (pozadí)** se přidělí při vzniku klipu a platí i při přerenderování. Experiment vypneš prázdným seznamem nebo smazáním řádku. Najednou testuj jen 1–2 věci.
+
+**Vyhodnocení:**
+1. Jednou za 2–4 týdny exportuj data z YouTube Studia: Analytika → Rozšířený režim → přidej metriky *Průměrné procento zhlédnutí* a *Zhlédnuto vs. přejeto* → Exportovat → CSV.
+2. Nahraj ZIP nebo `Table data.csv` v panelu → **Experimenty** (nebo `clipper import-stats soubor.zip`).
+3. Panel (nebo `clipper experiments`) ukáže pro každou variantu medián zhlédnutí a podíl „zhlédnuto vs. přejeto“. Shorty mladší 2 dnů se nepočítají.
+
+Výsledek je spolehlivý až od zhruba 30 shortů s daty na variantu, do té doby panel píše „zatím vede“. Vítěze pak nastav jako výchozí (např. `background: stock` a smaž ho z `experiments`) a otestuj další věc.
 
 ## Testy
 

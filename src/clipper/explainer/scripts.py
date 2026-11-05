@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from clipper import claude
 from clipper.config import ClientConfig
+from clipper.experiments import hook_instructions, rotation
 from clipper.transcribe import Transcript
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ class Script(BaseModel):
     hashtags: list[str] = Field(description="3-6 hashtags including #")
     source_ts: float = Field(description="Second in the episode where the idea is discussed")
     score: int = Field(description="Honest estimate of how compelling the short is, 1-100")
+    hook_style: str = Field(default="", description="The hook style assigned to this script, if any")
 
 
 class ScriptPlan(BaseModel):
@@ -93,6 +95,9 @@ def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
             f"- {a}" for a in known_angles[-80:])
     niche = f"\nChannel niche: {ex.niche}." if ex.niche else ""
     extra = f"\nChannel instructions: {cfg.instructions}" if cfg.instructions else ""
+    hooks = rotation(ex.experiments.hook, count + 2)  # experiment: náhodně přidělené typy háčku
+    if hooks:
+        extra += hook_instructions(hooks)
     if kind == "book":
         label, body = "Book", "\n\n".join(sg.text for sg in t.segments)
         tag = "excerpt"
@@ -104,6 +109,8 @@ def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
         f"{avoid}\n\n<{tag}>\n{body}\n</{tag}>"
     )
     plan = claude.parse(system_prompt(kind), user, ScriptPlan, label="scénáře")
+    for sc, hook in zip(plan.scripts, hooks):
+        sc.hook_style = hook  # přidělení platí podle pořadí, ne podle toho, co Claude vyplnil
     return plan.scripts
 
 

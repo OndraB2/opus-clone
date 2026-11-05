@@ -63,9 +63,14 @@ def _speed_up(voice: Path, total: float, max_seconds: float) -> float:
 
 def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Path, *,
             landscape: bool = False, title: str | None = None, seed: int = 0,
-            gameplay_hint: dict | None = None) -> Produced:
-    """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka)."""
+            gameplay_hint: dict | None = None, background: str | None = None) -> Produced:
+    """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka).
+
+    background: přepíše explainer.background (varianta experimentu).
+    """
     ex = cfg.explainer
+    if background:
+        ex = ex.model_copy(update={"background": background})
     out.parent.mkdir(parents=True, exist_ok=True)
     width, height = (1920, 1080) if landscape else (1080, 1920)
 

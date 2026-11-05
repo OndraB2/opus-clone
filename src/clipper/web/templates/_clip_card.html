@@ -17,6 +17,7 @@
       <span class="num">{% if long %}{{ "%.0f"|format(clip.duration / 60) }} min{% else %}{{ "%.0f"|format(clip.duration) }} s{% endif %}</span>
       <span class="num" title="Odhad Claude, jak silný short je (1–100)">skóre {{ clip.score }}</span>
       {% if clip.kind == "longform" %}<span class="tag">dlouhé video</span>{% endif %}
+      {% for key, v in (clip.payload.get("exp") or {}).items() %}<span class="tag tag-exp" title="Experiment: {{ EXPERIMENTS.get(key, key) }}">{{ exp_label(v) }}</span>{% endfor %}
     </div>
     <h3 class="clip-title">{{ clip.title }}</h3>
     {% if clip.hook_text and clip.kind != "longform" %}<p class="clip-hook">„{{ clip.hook_text }}“</p>{% endif %}

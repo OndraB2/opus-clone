@@ -16,6 +16,7 @@
     <a href="/schvalovani" {% if nav == "approvals" %}aria-current="page"{% endif %}>Ke schválení{% if waiting_total %} <span class="count">{{ waiting_total }}</span>{% endif %}</a>
     <a href="/plan" {% if nav == "plan" %}aria-current="page"{% endif %}>Plán</a>
     <a href="/zdroje" {% if nav == "sources" %}aria-current="page"{% endif %}>Zdroje</a>
+    <a href="/experimenty" {% if nav == "experiments" %}aria-current="page"{% endif %}>Experimenty</a>
     <a href="/naklady" {% if nav == "costs" %}aria-current="page"{% endif %}>Náklady</a>
   </nav>
   <div class="onair {{ 'is-live' if worker.alive else 'is-off' }}" title="Poslední signál workeru: {{ worker.last|ago }}">

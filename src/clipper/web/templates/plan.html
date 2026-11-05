@@ -36,7 +36,7 @@
       <tbody>{% for p, c in published %}{% set ch = chans.get(p.client) %}
         <tr style="--ch: {{ ch.color if ch else '#9AA1AD' }}"><td class="num nowrap">{{ p.scheduled_at|prague("%-d. %-m. %H:%M") }}</td>
           <td><span class="ident ident-sm">{{ ch.name if ch else p.client }}</span></td>
-          <td>{{ c.title }} {{ long_tag(c) }}</td>
+          <td>{{ c.title }} {{ long_tag(c) }}{% for key, v in (c.payload.get("exp") or {}).items() %} <span class="tag tag-exp" title="Experiment: {{ EXPERIMENTS.get(key, key) }}">{{ exp_label(v) }}</span>{% endfor %}</td>
           <td>{{ platform_links(post_links(p, c)) }}</td></tr>
       {% endfor %}</tbody>
     </table>

@@ -164,6 +164,16 @@ class ThumbnailConfig(BaseModel):
     logo: Path | None = Path("assets/brand/logo_mark_transparent.png")
 
 
+class ExperimentsConfig(BaseModel):
+    """Experimenty u shortů: každý short dostane náhodně jednu variantu, vyhodnocení je v panelu.
+
+    Prázdný seznam = experiment vypnutý. Testovat najednou jen 1–2 věci (jinak málo dat na variantu).
+    """
+
+    hook: list[Literal["question", "number", "contrarian", "story"]] = Field(default_factory=list)
+    background: list[Literal["stock", "gameplay", "mix"]] = Field(default_factory=list)
+
+
 class ExplainerConfig(BaseModel):
     """Vlastní videa: nápad z podcastu → původní scénář → AI hlas → záběry na pozadí."""
 
@@ -192,6 +202,7 @@ class ExplainerConfig(BaseModel):
     longform: LongformConfig = Field(default_factory=LongformConfig)
     wiki: WikiConfig = Field(default_factory=WikiConfig)
     thumbnail: ThumbnailConfig = Field(default_factory=ThumbnailConfig)
+    experiments: ExperimentsConfig = Field(default_factory=ExperimentsConfig)
 
 
 class ClientConfig(BaseModel):

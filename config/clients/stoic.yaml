@@ -37,6 +37,8 @@ explainer:
     logo: assets/brand/stoic/logo_mark_transparent.png
   music_volume: 0.10
   cta: "Follow Marble Mind for a Stoic idea every day."
+  experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
+    hook: [question, contrarian, story]    # otázka / provokativní tvrzení / konkrétní moment z historie
   longform:
     enabled: true             # nedělní kompilace nejlepších myšlenek týdne
     weekday: 6

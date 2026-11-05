@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Experimenty{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Experimenty</h1>
+  <p class="page-sub">Každý short dostane náhodně jednu variantu. Po zhruba {{ min_n }} shortech na variantu je poznat, co diváky drží.{% if last %} Poslední import statistik {{ last|ago }}.{% endif %}</p>
+</div>
+
+{% if error %}<p class="exp-flash is-error" role="alert">Import se nepovedl: {{ error }}</p>
+{% elif loaded is not none %}<p class="exp-flash" role="status">Načteno {{ loaded }} videí, z toho {{ ours }} našich publikovaných.{% if not ours %} Žádné nesedí: exportuješ správný kanál a je v exportu sloupec s ID videa (Content)?{% endif %}</p>{% endif %}
+
+{% if reports %}
+<div class="exp-list">
+{% for rep in reports %}{% set ch = chans.get(rep.client) %}
+<section class="panel exp" style="--ch: {{ ch.color if ch else '#9AA1AD' }}" aria-labelledby="exp-{{ loop.index }}">
+  <div class="panel-head">
+    <h2 id="exp-{{ loop.index }}"><span class="ident ident-sm">{{ ch.name if ch else rep.client }}</span> {{ rep.title }}</h2>
+    {% set least = rep.rows|map(attribute="with_data")|min if rep.rows else 0 %}
+    <span class="exp-state {{ 'is-ready' if rep.enough else '' }}">
+      {% if not rep.active %}vypnuto{% elif rep.enough %}{{ icon("check") }} dost dat{% else %}sbírá data · {{ least }}/{{ min_n }} na variantu{% endif %}
+    </span>
+  </div>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr>
+      <th scope="col">Varianta</th>
+      <th scope="col" class="r">Vyšlo</th>
+      <th scope="col" class="r" title="Shorty s importovanými čísly, aspoň 2 dny po vydání">S daty</th>
+      <th scope="col" class="r">Zhlédnutí <span class="th-sub">medián</span></th>
+      <th scope="col" class="r" title="Kolik lidí short nepřeskočilo (viewed vs. swiped away)">Zhlédnuto vs. přejeto <span class="th-sub">medián</span></th>
+      <th scope="col" class="r">Průměrně zhlédnuto <span class="th-sub">medián</span></th>
+    </tr></thead>
+    <tbody>
+    {% for r in rep.rows %}
+      <tr class="{{ 'is-leader' if r.leader }}">
+        <th scope="row">{{ r.label }}{% if r.leader %} <span class="exp-lead">{{ "vede" if rep.enough else "zatím vede" }}</span>{% endif %}</th>
+        <td class="r num">{{ r.published }}</td>
+        <td class="r num">{{ r.with_data }}</td>
+        <td class="r num {{ 'strong' if r.leader and rep.metric == 'views' }}">{{ "{:,.0f}".format(r.views).replace(",", " ") if r.views is not none else "–" }}</td>
+        <td class="r num {{ 'strong' if r.leader and rep.metric == 'stayed' }}">{{ "%.0f %%"|format(r.stayed) if r.stayed is not none else "–" }}</td>
+        <td class="r num">{{ "%.0f %%"|format(r.avg_pct) if r.avg_pct is not none else "–" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endfor %}
+</div>
+{% else %}
+<p class="empty-note">Žádný experiment není zapnutý. Přidej do configu kanálu sekci <code>explainer.experiments</code>, například <code>hook: [question, number, contrarian]</code>.</p>
+{% endif %}
+
+<section class="panel exp-import" aria-labelledby="imp-title">
+  <div class="panel-head"><h2 id="imp-title">Nahrát statistiky z YouTube Studia</h2></div>
+  <ol class="exp-steps">
+    <li>YouTube Studio → <strong>Analytika</strong> → vpravo nahoře <strong>Rozšířený režim</strong>.</li>
+    <li>Zvol období, třeba od spuštění kanálu. Filtrovat jen shorty není nutné, ostatní videa se přeskočí.</li>
+    <li>Přes výběr metrik přidej <strong>Průměrné procento zhlédnutí</strong> a, pokud je k dispozici, <strong>Zhlédnuto vs. přejeto</strong> (Stayed to watch).</li>
+    <li><strong>Exportovat aktuální zobrazení</strong> → Soubor CSV. Nahraj stažený ZIP nebo „Table data.csv“. Pro každý kanál zvlášť.</li>
+  </ol>
+  <form class="income-form" method="post" action="/experimenty/import" enctype="multipart/form-data">
+    <label class="grow">Export (ZIP nebo CSV)<input name="soubor" type="file" accept=".zip,.csv,text/csv,application/zip" required></label>
+    <button class="btn btn-quiet">Nahrát</button>
+  </form>
+</section>
+<p class="footnote">Vedoucí varianta se určuje podle mediánu „zhlédnuto vs. přejeto“ (bez této metriky v exportu podle mediánu zhlédnutí). Medián místo průměru, aby výsledek nezkreslil jeden virální short. Do 2 dnů po vydání se short nepočítá, protože ještě sbírá zhlédnutí. Nové importy přepíšou čísla stejných videí.</p>
+{% endblock %}

@@ -33,6 +33,9 @@ explainer:
   music_dir: assets/music/distilled   # hudba jen pro tento kanál (lo-fi / corporate, instrumentální)
   music_volume: 0.12
   cta: "Follow Distilled Ideas for one big idea every day."
+  experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
+    hook: [question, number, contrarian]   # první věta: otázka / šokující číslo / provokativní tvrzení
+    background: [mix, gameplay, stock]     # mix = dosavadní střídání (kontrola) / jen gameplay / jen záběry k tématu
   longform:
     enabled: true
     weekday: 6              # neděle

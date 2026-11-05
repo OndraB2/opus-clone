@@ -132,6 +132,7 @@ def engine():
             cur.execute("PRAGMA busy_timeout=30000")
             cur.close()
         import clipper.costs  # noqa: F401 – registruje tabulku Cost do metadat
+        import clipper.experiments  # noqa: F401 – tabulka ShortStat
         SQLModel.metadata.create_all(_engine)
         _migrate(_engine)
     return _engine

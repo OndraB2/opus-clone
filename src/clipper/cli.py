@@ -136,6 +136,33 @@ def thumbnail(clip_id: int, text: str = typer.Option(None, help="Vlastní text (
             typer.echo(f"Vyměněno na YouTube: https://youtube.com/watch?v={ids[0]}")
 
 
+@app.command("import-stats")
+def import_stats(path: Path):
+    """Nahraje export z YouTube Studia (CSV nebo ZIP) pro vyhodnocení experimentů."""
+    from clipper import experiments
+
+    matched, total = experiments.import_stats(experiments.parse_export(path.read_bytes(), path.name))
+    typer.echo(f"Načteno {total} videí, z toho {matched} našich publikovaných")
+
+
+@app.command("experiments")
+def experiments_cmd():
+    """Vyhodnocení experimentů u shortů (medián zhlédnutí a „zhlédnuto vs. přejeto“)."""
+    from clipper import experiments
+
+    reps = experiments.report()
+    if not reps:
+        typer.echo("Žádný experiment není zapnutý (explainer.experiments v configu kanálu)")
+    for rep in reps:
+        typer.echo(f"\n{rep.client} · {rep.title}" + ("" if rep.active else " (vypnuto)")
+                   + ("" if rep.enough else f"  – zatím málo dat (cíl {experiments.MIN_N} na variantu)"))
+        for r in rep.rows:
+            fmt = lambda x, suf="": "–" if x is None else f"{x:.0f}{suf}"  # noqa: E731
+            typer.echo(f"  {'★' if r.leader else ' '} {r.label:<16} vyšlo {r.published:>3}  s daty {r.with_data:>3}"
+                       f"  zhlédnutí {fmt(r.views):>6}  zhlédnuto {fmt(r.stayed, ' %'):>5}"
+                       f"  ⌀ procento {fmt(r.avg_pct, ' %'):>5}")
+
+
 @app.command()
 def web(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8080)):
     """Webový panel (přehled, schvalování, plán, zdroje, náklady). Přístup jen přes Tailscale."""
