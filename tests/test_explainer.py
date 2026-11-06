@@ -361,3 +361,57 @@ def test_compose_with_motion_grade_progress_and_sfx(tmp_path):
                   tmp_path / "out.mp4", 180, 320, None, 18, motion=True, grade="warm", progress_color="#FFD400",
                   sfx=[(0.0, fx), (1.0, fx)])
     assert abs(probe(out)["duration"] - 2) < 0.2
+
+
+def test_graphics_validation_compact_and_render(tmp_path):
+    from clipper.config import ClientConfig, ExplainerConfig, ThumbnailConfig
+    from clipper.explainer.graphics import compact, render, valid
+    from clipper.explainer.scripts import Graphic
+
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    cfg = ClientConfig(name="x", explainer=ExplainerConfig(thumbnail=ThumbnailConfig(
+        font=root / "assets/brand/fonts/Montserrat.ttf", logo=None)))
+    cmp = Graphic(kind="compare", prefix="$", items=[{"label": "A", "value": 383_285_000_000},
+                                                     {"label": "B", "value": 2e11}])
+    assert compact(cmp) == ([383.285, 200.0], "B", 1)
+    assert not valid(Graphic(kind="compare", items=[{"label": "A", "value": 1}]))  # chybí druhá hodnota
+    assert not valid(Graphic(kind="timeline", items=[{"label": "A", "value": 3}, {"label": "B", "value": 9}]))
+    pattern = render(cfg, cmp, 360, 640, "#FFD400", tmp_path / "g")
+    frames = sorted(pattern.parent.glob("f_*.png"))
+    assert len(frames) == 30
+    from PIL import Image
+    last = Image.open(frames[-1])
+    assert last.mode == "RGBA" and last.getpixel((5, 5))[3] > 100  # ztmavené pozadí
+
+
+def test_compose_overlays_infographic(tmp_path):
+    import subprocess
+
+    from PIL import Image
+
+    from clipper.config import SubtitleStyle
+    from clipper.download import probe
+    from clipper.explainer.broll import Shot
+    from clipper.explainer.compose import compose
+    from clipper.subtitles import write_ass
+
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", "-y", *a], check=True)  # noqa: E731
+    clip, voice = tmp_path / "s.mp4", tmp_path / "v.wav"
+    run("-f", "lavfi", "-i", "color=c=black:s=180x320:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", str(clip))
+    run("-f", "lavfi", "-i", "sine=f=300:d=3", str(voice))
+    g = tmp_path / "g"
+    g.mkdir()
+    for n in range(5):
+        Image.new("RGBA", (180, 320), (255, 0, 0, 255)).save(g / f"f_{n:03d}.png")
+    ass = write_ass(tmp_path / "s.ass", [], 0, 3, SubtitleStyle(), width=180, height=320)
+    out = compose([(Shot(clip, 0, 3), 0, 3)], voice, ass, tmp_path / "o.mp4", 180, 320, None, 18,
+                  overlays=[(g / "f_%03d.png", 1.0, 2.0)])
+    assert abs(probe(out)["duration"] - 3) < 0.2
+
+    def red(t):  # průměrná červená ve snímku v čase t
+        f = tmp_path / f"t{t}.png"
+        run("-ss", str(t), "-i", str(out), "-frames:v", "1", str(f))
+        return Image.open(f).convert("RGB").resize((1, 1)).getpixel((0, 0))[0]
+    assert red(0.5) < 40 and red(1.5) > 200 and red(2.6) < 40  # grafika jen ve svém okně

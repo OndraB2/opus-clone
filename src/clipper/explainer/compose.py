@@ -180,13 +180,15 @@ def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out:
             width: int, height: int, music: Path | None, music_gap_db: float,
             bottom: Shot | None = None, *, motion: bool = False, grade: str = "none",
             progress_color: str | None = None, fonts_dir: Path | None = None,
-            sfx: list[tuple[float, Path]] | None = None, sfx_gap_db: float = 12.0) -> Path:
+            sfx: list[tuple[float, Path]] | None = None, sfx_gap_db: float = 12.0,
+            overlays: list[tuple[Path, float, float]] | None = None) -> Path:
     """shots: [(záběr, start, end)] v sekundách hlasu, souvisle od 0 do konce hlasu.
 
     bottom: split-screen – záběry vyplní horní polovinu, `bottom` (souvislý gameplay) dolní.
     motion: pomalý pohyb kamery na stock záběrech (gameplay se nehýbe, má vlastní pohyb).
     progress_color: tenký ukazatel průběhu nahoře v této barvě (#RRGGBB), None = bez něj.
     sfx: [(čas, soubor)] zvukové efekty.
+    overlays: [(vzor snímků PNG, start, konec)] animované infografiky přes záběr (pod titulky).
     """
     work = out.parent / f".work_{out.stem}"
     work.mkdir(parents=True, exist_ok=True)
@@ -222,16 +224,30 @@ def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out:
         if GRADES.get(grade):
             chain.append(GRADES[grade])
         video = ",".join(chain) + "[base]"
-        if progress_color:
-            c = progress_color.lstrip("#")
-            video += (f";color=c=0x{c}:s={width}x10:r={FPS}:d={total:.3f}[bar];"
-                      f"[base][bar]overlay=x='-w+w*t/{total:.3f}':y=0:shortest=1[pb];[pb]ass={ass_opt}[v]")
-        else:
-            video += f";[base]ass={ass_opt}[v]"
         vi = 2 if bottom else 1  # index vstupu s hlasem
         fx = sfx_track(sfx, voice, sfx_gap_db, total, work / "sfx.wav") if sfx else None
         audio_in, audio = _audio(vi, voice, music, music_gap_db, fx)
-        inputs += audio_in
+        oi = vi + audio_in.count("-i")  # infografiky jdou jako vstupy až za zvukem
+        ov_inputs, cur = [], "[base]"
+        for j, (pattern, start, end) in enumerate(overlays or []):
+            dur = end - start
+            n = len(list(Path(pattern).parent.glob("f_*.png")))
+            hold = max(0.0, dur - n / FPS)
+            ov_inputs += ["-framerate", str(FPS), "-i", str(Path(pattern).resolve())]
+            video += (f";[{oi + j}:v]format=rgba,tpad=stop_mode=clone:stop_duration={hold:.3f},"
+                      f"fade=t=out:st={max(0.0, dur - 0.3):.3f}:d=0.3:alpha=1,setpts=PTS+{start:.3f}/TB[o{j}];"
+                      f"{cur}[o{j}]overlay=eof_action=pass:enable='between(t,{start:.3f},{end:.3f})'[ov{j}]")
+            cur = f"[ov{j}]"
+        if cur != "[base]":
+            video += f";{cur}null[base2]"
+        base = "[base2]" if cur != "[base]" else "[base]"
+        if progress_color:
+            c = progress_color.lstrip("#")
+            video += (f";color=c=0x{c}:s={width}x10:r={FPS}:d={total:.3f}[bar];"
+                      f"{base}[bar]overlay=x='-w+w*t/{total:.3f}':y=0:shortest=1[pb];[pb]ass={ass_opt}[v]")
+        else:
+            video += f";{base}ass={ass_opt}[v]"
+        inputs += audio_in + ov_inputs
         _run(["ffmpeg", "-y", "-v", "error", *inputs,
               "-filter_complex", f"{video};{audio}",
               "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",

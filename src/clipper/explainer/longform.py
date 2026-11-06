@@ -42,6 +42,8 @@ add context, concrete examples and practical takeaways. Never quote at length.
 - Intro: a strong hook in the first sentence and a clear promise of what the viewer will learn.
 - One chapter per idea, in the most compelling order, with smooth transitions between chapters.
 - Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Mark 0-2 emphasis words per sentence. Add an animated `graphic` (counter / compare / timeline) to at \
+most one sentence per chapter, only for real numbers or dates from the ideas - never invented.
 - Outro: tie the ideas together into one lesson and ask viewers to subscribe."""
 
 
@@ -121,7 +123,8 @@ def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: 
 
     out = video_dir(vid) / "longform.mp4"
     res = produce([ln.text for ln in lines], [ln.broll for ln in lines], cfg, out,
-                  landscape=True, seed=abs(hash(vid)) % 1000, emphasis=[ln.emphasis for ln in lines])
+                  landscape=True, seed=abs(hash(vid)) % 1000, emphasis=[ln.emphasis for ln in lines],
+                  graphics=[ln.graphic.model_dump() if ln.graphic else None for ln in lines])
 
     chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
     credits = f"Stock footage: {', '.join(res.credits[:8])}" if res.credits else ""

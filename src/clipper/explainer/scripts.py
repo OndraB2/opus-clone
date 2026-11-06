@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import re
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from clipper import claude
@@ -15,6 +17,23 @@ from clipper.transcribe import Transcript
 log = logging.getLogger(__name__)
 
 
+class GraphicItem(BaseModel):
+    label: str = Field(description="Short label, max 28 characters (e.g. 'Bending Spoons', 'Founded')")
+    value: float = Field(description="The number (for a timeline: the year, e.g. 2003)")
+
+
+class Graphic(BaseModel):
+    """Animovaná infografika přes záběr během věty (šablona vykreslí kód, Claude dodá data)."""
+
+    kind: Literal["counter", "compare", "timeline"] = Field(description=(
+        "counter = one big number counting up (1 item); compare = two values side by side (2 items); "
+        "timeline = 2-4 dated events in order (items with year as value)"))
+    title: str = Field(default="", description="Optional caption, max 5 words")
+    prefix: str = Field(default="", description="Unit before the number, e.g. '$'")
+    suffix: str = Field(default="", description="Unit after the number, e.g. '%', 'B', 'M', ' years'")
+    items: list[GraphicItem]
+
+
 class Line(BaseModel):
     text: str = Field(description="One spoken sentence of the narration")
     broll: list[str] = Field(description="2-3 concrete visual stock-footage search terms in English, "
@@ -22,6 +41,9 @@ class Line(BaseModel):
     emphasis: list[str] = Field(default_factory=list, description=(
         "0-2 words copied exactly from this sentence to highlight on screen: the number, name or key "
         "concept carrying its meaning. Never filler words."))
+    graphic: Graphic | None = Field(default=None, description=(
+        "Optional animated infographic shown while this sentence is spoken. Only for a real number, "
+        "comparison or sequence of dates stated in the source - never invent or estimate values."))
 
 
 class Script(BaseModel):
@@ -74,6 +96,8 @@ no "In this video".
 - End with a satisfying conclusion or lesson (a call-to-action is added separately - do not write one).
 - For every sentence give 2-3 concrete, filmable stock-footage search terms (objects, places, \
 actions - not abstract words like "success").
+- Add a `graphic` to at most 2 sentences per script (never the first one), only where a concrete \
+number, comparison or timeline from the source makes the point land. Values must come from the source.
 - For every sentence mark 0-2 emphasis words (copied exactly from the sentence): the number, name or \
 key concept that carries its meaning - they are highlighted on screen. Never filler words.
 - Each script must stand alone and cover a different idea."""

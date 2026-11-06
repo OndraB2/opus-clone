@@ -170,6 +170,12 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
 - **Pohyb kamery** (`motion: true`): stock záběry se pomalu posouvají, gameplay se nehýbe.
 - **Barevné ladění** (`grade`): `punchy` (kontrast a sytost, Distilled), `warm` (teplé, mírně odbarvené, Marble Mind), `none`.
 - **Ukazatel průběhu** (`progress_bar: true`): tenký pruh v barvě kanálu nahoře, jen u shortů.
+- **Animované infografiky** (shorty i dlouhá videa): Claude u věty se skutečným číslem ze zdroje vybere šablonu a dodá data (pole `graphic` ve scénáři), kód ji vykreslí přes ztmavený záběr v barvách a fontu kanálu (`thumbnail.font`):
+  - `counter`: velké číslo, které naskakuje od nuly („$20B“);
+  - `compare`: dva rostoucí sloupce („94 % vs. 30 %“);
+  - `timeline`: 2–4 data postupně na ose (wiki dokumenty).
+
+  Nejvýš 2 grafiky na short (nikdy na první větu s nadpisem) a jedna na kapitolu dlouhého videa. Velká čísla se zkrátí (383 285 000 000 → $383.3B). Neplatná data (chybějící hodnota, nesmyslný rok) se přeskočí a video vznikne i bez grafiky. Infografiky se objeví u scénářů napsaných po nasazení.
 - **Zvukové efekty** (jen shorty), soubory do podsložek `assets/sfx/`:
   - `hit/`: úder na začátku spolu s nadpisem;
   - `whoosh/`: na střizích, nejvýš jednou za 2 s;

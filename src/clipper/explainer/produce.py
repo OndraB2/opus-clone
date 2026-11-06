@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -60,16 +61,24 @@ def _cut_times(shots: list[tuple[Shot, float, float]]) -> list[float]:
     return cuts
 
 
-def plan_sfx(ex, shots, words, keywords: set[str], seed: int, title: bool) -> list[tuple[float, Path]]:
-    """Úder na začátku, „whoosh“ na střizích (max. jednou za 2 s), „pop“ na klíčových slovech."""
+def plan_sfx(ex, shots, words, keywords: set[str], seed: int, title: bool,
+             graphics_at: list[float] | None = None) -> list[tuple[float, Path]]:
+    """Úder na začátku, „whoosh“ na střizích (max. jednou za 2 s) a při objevení infografiky,
+    „pop“ na klíčových slovech."""
     rng = random.Random(seed)
     events: list[tuple[float, Path]] = []
     hit = pick_sfx(ex.sfx_dir, "hit", rng) if title else None
     if hit:
         events.append((0.0, hit))
     last = 0.0
-    whooshes = []
+    whooshes = list(graphics_at or [])
+    for t in whooshes:
+        f = pick_sfx(ex.sfx_dir, "whoosh", rng)
+        if f:
+            events.append((max(0.0, t - 0.1), f))
     for t in _cut_times(shots):
+        if any(abs(t - g) < 1.0 for g in graphics_at or []):
+            continue
         if t - last >= 2.0 and t > 1.0:
             f = pick_sfx(ex.sfx_dir, "whoosh", rng)
             if f:
@@ -119,11 +128,12 @@ def _speed_up(voice: Path, total: float, max_seconds: float) -> float:
 def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Path, *,
             landscape: bool = False, title: str | None = None, seed: int = 0,
             gameplay_hint: dict | None = None, background: str | None = None,
-            emphasis: list[list[str]] | None = None) -> Produced:
+            emphasis: list[list[str]] | None = None, graphics: list[dict | None] | None = None) -> Produced:
     """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka).
 
     background: přepíše explainer.background (varianta experimentu).
     emphasis: klíčová slova každé věty k barevnému zvýraznění (jinak se zvýrazní čísla).
+    graphics: infografika ke každé větě (scripts.Graphic jako dict) nebo None.
     """
     ex = cfg.explainer
     if background:
@@ -167,14 +177,45 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     ass = write_ass(out.with_suffix(".ass"), words, 0.0, total, style,
                     width=width, height=height, extra_events=extra, keywords=keywords)
     music = pick_music(ex.music_dir, seed)
+    gfx_dir = out.parent / f".gfx_{out.stem}"
+    overlays = _render_graphics(cfg, graphics, times, total, width, height, style.highlight, gfx_dir,
+                                skip_first=bool(title))
     # efekty jen u shortů – v 9minutovém videu by „whoosh“ každé 4 s obtěžoval
-    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title))
-    compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom,
-            motion=ex.motion, grade=ex.grade, fonts_dir=style.fonts_dir, sfx=sfx, sfx_gap_db=ex.sfx_gap_db,
-            progress_color=(style.highlight if ex.progress_bar and not landscape else None))
+    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title), [o[1] for o in overlays])
+    try:
+        compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom,
+                motion=ex.motion, grade=ex.grade, fonts_dir=style.fonts_dir, sfx=sfx, sfx_gap_db=ex.sfx_gap_db,
+                progress_color=(style.highlight if ex.progress_bar and not landscape else None),
+                overlays=overlays)
+    finally:
+        shutil.rmtree(gfx_dir, ignore_errors=True)
     return Produced(out, total, voice_name, picker.credits, times, picker.gameplay_credits,
                     picker.gameplay_segment, _clean_frame(shots), str(music) if music else None,
                     [[round(t, 3), str(p)] for t, p in sfx])
+
+
+def _render_graphics(cfg, graphics, times, total, width, height, color, gfx_dir: Path,
+                     skip_first: bool) -> list[tuple[Path, float, float]]:
+    """Infografiky k větám: zobrazí se po dobu věty (2,2–5 s), nikdy přes úvodní nadpis."""
+    from clipper.explainer.graphics import render
+    from clipper.explainer.scripts import Graphic
+
+    out = []
+    for i, g in enumerate(graphics or []):
+        if not g or i >= len(times) or (skip_first and i == 0):
+            continue
+        start = times[i][0] + 0.15
+        end = min(total - 0.2, max(start + 2.2, min(times[i][1], start + 5.0)))
+        if end - start < 1.5 or (out and start < out[-1][2] + 0.5):
+            continue
+        try:
+            pattern = render(cfg, Graphic.model_validate(g), width, height, color, gfx_dir / f"g{i}")
+        except Exception:  # noqa: BLE001 – bez grafiky video vznikne i tak
+            log.exception("Infografika u věty %d selhala", i)
+            continue
+        if pattern:
+            out.append((pattern, start, end))
+    return out
 
 
 def _clean_frame(shots: list[tuple[Shot, float, float]]) -> dict | None:

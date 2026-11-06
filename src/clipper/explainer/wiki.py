@@ -54,6 +54,8 @@ promise of what the viewer will learn.
 - 4-6 chapters in chronological or dramatic order, smooth transitions, one clear lesson at the end \
 of each chapter.
 - Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Mark 0-2 emphasis words per sentence. Add an animated `graphic` to at most one sentence per chapter: \
+a timeline of key dates, a counter for a striking number or a comparison - only with values from the article.
 - Outro: the single biggest lesson from the story and a subscribe call-to-action."""
 
 
