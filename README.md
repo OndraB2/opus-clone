@@ -145,7 +145,11 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
 
 **Další zdroje obsahu:**
 - **Knihy, které jsou volným dílem** (`sources.books`, příklad `config/clients/stoic.yaml`): každý den se z Project Gutenberg vezme další část knihy (~3 500 slov) a Claude z ní napíše shorty. U volných děl smí scénář citovat jednu krátkou větu autora (`max_copied_words: 30`). Přepis se nedělá, Groq netřeba.
-- **Dlouhá videa z Wikipedie** (`explainer.wiki`): ve vybrané dny (výchozí středa a sobota) vznikne 8–10minutový dokument o firmě nebo zakladateli. Téma se bere z tvé fronty `wiki.topics`, jinak ho navrhne Claude. Fakta jsou jen z článku, text vlastními slovy. Popisek uvádí zdroj a licenci CC BY-SA 4.0.
+- **Dlouhá videa z Wikipedie** (`explainer.wiki`): ve vybrané dny (výchozí středa a sobota) vznikne 8–10minutový dokument o firmě nebo zakladateli. Fakta jsou jen z článku, text vlastními slovy. Popisek uvádí zdroj a licenci CC BY-SA 4.0. Výběr tématu:
+  1. Tvoje fronta `wiki.topics` má přednost a bere se v zadaném pořadí.
+  2. Když je fronta prázdná, Claude navrhne 12 příběhů s dramatickým obloukem (pád, comeback, rivalita), přednostně známé firmy a lidi.
+  3. Návrhy se seřadí podle zájmu (`rank_by_views: true`): průměrná denní čtenost článku na Wikipedii za posledních 60 dní (Wikimedia Pageviews, zdarma). Téma, kterému čtenost za poslední 2 týdny roste (je ve zprávách), dostane bonus až ×1,7. Mírný bonus má i pořadí od Claude. Články pod `min_daily_views` (výchozí 200 čtení za den) jdou až na konec.
+  4. Použije se první, který existuje, není rozcestník, má aspoň `min_article_chars` znaků a ještě nebyl. Pořadí s čísly je v logu (`Téma … čtení/den`).
   ```bash
   uv run clipper wiki -c mychannel                     # další téma
   uv run clipper wiki -c mychannel --topic "Theranos"   # konkrétní článek

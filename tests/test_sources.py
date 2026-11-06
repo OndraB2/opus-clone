@@ -87,3 +87,30 @@ def test_cleanup_removes_old_published_files(tmp_path):
     assert not old.exists() and not old.with_suffix(".voice.mp3").exists() and new.exists()
     with session() as s:
         assert s.get(Clip, 1).file_path == "" and s.get(Clip, 2).file_path == str(new)
+
+
+def test_wiki_interest_and_trend():
+    from clipper.explainer.wiki import interest
+
+    assert interest([]) == (0.0, 1.0)
+    avg, trend = interest([100] * 46 + [300] * 14)  # posledních 14 dní 3× víc
+    assert round(avg) == 147 and round(trend, 2) == 3.0
+    assert interest([50] * 60)[1] == 1.0
+
+
+def test_rank_topics_by_views_trend_and_redirects(monkeypatch):
+    from clipper.explainer import wiki
+
+    def fake_get(params):  # Facebook → přesměrování na Meta Platforms, Foo = rozcestník
+        return {"query": {"redirects": [{"from": "Facebook", "to": "Meta Platforms"}],
+                          "pages": [{"title": "Meta Platforms"}, {"title": "Nokia"}, {"title": "Obscure Co"},
+                                    {"title": "Foo", "pageprops": {"disambiguation": ""}},
+                                    {"title": "Enron"}, {"title": "Missing", "missing": True}]}}
+
+    views = {"Meta Platforms": [5000] * 60, "Nokia": [800] * 46 + [4000] * 14,  # Nokia je zrovna ve zprávách
+             "Obscure Co": [20] * 60, "Enron": [3000] * 60}
+    monkeypatch.setattr(wiki, "_get", fake_get)
+    monkeypatch.setattr(wiki, "pageviews", lambda t: views[t])
+    out = wiki.rank_topics(["Obscure Co", "Facebook", "Foo", "Nokia", "Enron", "Missing"], {"enron"}, 200)
+    assert out == ["Meta Platforms", "Nokia", "Obscure Co"]  # Enron už byl; málo čtené až na konec
+    assert wiki._canonical(["Facebook", "Foo"]) == {"Facebook": "Meta Platforms", "Foo": None}

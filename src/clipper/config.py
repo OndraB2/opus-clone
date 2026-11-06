@@ -153,6 +153,10 @@ class WikiConfig(BaseModel):
     weekdays: list[int] = Field(default_factory=lambda: [2, 5])  # 0 = pondělí; výchozí středa + sobota
     topics: list[str] = Field(default_factory=list)  # vlastní fronta článků; prázdná = navrhne Claude
     min_article_chars: int = 8000  # kratší články nemají dost látky
+    # Návrhy od Claude seřadit podle zájmu: čtenost článku za posledních 60 dní (Wikimedia Pageviews)
+    # a zvýhodnit témata, kterým čtenost zrovna roste (ve zprávách). Vlastní fronta se neřadí.
+    rank_by_views: bool = True
+    min_daily_views: int = 200  # méně čtené články jen tehdy, když nic jiného neprojde
 
 
 class ThumbnailConfig(BaseModel):

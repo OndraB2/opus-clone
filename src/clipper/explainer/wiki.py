@@ -21,6 +21,8 @@ from clipper.explainer.longform import LongScript, render_long
 log = logging.getLogger(__name__)
 
 API = "https://en.wikipedia.org/w/api.php"
+PAGEVIEWS = ("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/"
+             "{title}/daily/{start}/{end}")
 DROP_SECTIONS = ("See also", "References", "External links", "Notes", "Further reading", "Bibliography",
                  "Citations", "Sources", "Footnotes")
 MAX_CHARS = 60000  # ~15 tis. tokenů
@@ -39,7 +41,9 @@ class TopicIdeas(BaseModel):
 TOPIC_SYSTEM = """You pick topics for a faceless YouTube channel that publishes 8-10 minute \
 documentary-style videos based on English Wikipedia articles. Great topics have a dramatic arc: \
 a company or founder that nearly failed, a bold bet, a famous rivalry, a collapse or a comeback, \
-with concrete numbers and turning points. Return exact article titles as they appear on Wikipedia."""
+with concrete numbers and turning points. Prefer stories many people already know or are curious \
+about (well-known brands, people in the news) over obscure ones. Return exact article titles as they \
+appear on Wikipedia."""
 
 DOC_SYSTEM = """You are the head writer of a faceless YouTube channel. You turn ONE English \
 Wikipedia article into a gripping documentary-style narration (8-10 minutes, 1200-1500 words).
@@ -104,8 +108,77 @@ def _done(cfg: ClientConfig) -> list[str]:
     return json.loads(kv_get(f"wiki_done:{cfg.name}", "[]") or "[]")
 
 
+def pageviews(title: str, days: int = 60) -> list[int]:
+    """Denní počty zobrazení článku (lidé, ne boti) za posledních `days` dní, nejstarší první."""
+    from datetime import timedelta
+    from urllib.parse import quote
+
+    end = utcnow().date() - timedelta(days=1)  # dnešek ještě není spočítaný
+    start = end - timedelta(days=days - 1)
+    url = PAGEVIEWS.format(title=quote(title.replace(" ", "_"), safe=""), start=start.strftime("%Y%m%d"),
+                           end=end.strftime("%Y%m%d"))
+    r = httpx.get(url, headers=_headers(), timeout=30)
+    if r.status_code == 404:  # článek bez dat
+        return []
+    r.raise_for_status()
+    return [int(i.get("views", 0)) for i in r.json().get("items", [])]
+
+
+def interest(views: list[int]) -> tuple[float, float]:
+    """(průměr zobrazení za den, trend = posledních 14 dní ÷ předchozí období)."""
+    if not views:
+        return 0.0, 1.0
+    avg = sum(views) / len(views)
+    recent, before = views[-14:], views[:-14]
+    if not before or not sum(before):
+        return avg, 1.0
+    return avg, (sum(recent) / len(recent)) / (sum(before) / len(before))
+
+
+def _canonical(titles: list[str]) -> dict[str, str | None]:
+    """Návrh → skutečný název článku (přesměrování, velká písmena); None = neexistuje / rozcestník."""
+    data = _get({"action": "query", "titles": "|".join(titles[:50]), "redirects": 1, "prop": "pageprops"})
+    q = data.get("query", {})
+    hops = {x["from"]: x["to"] for x in q.get("normalized", []) + q.get("redirects", [])}
+    ok = {p["title"] for p in q.get("pages", [])
+          if not p.get("missing") and "disambiguation" not in (p.get("pageprops") or {})}
+    out = {}
+    for t in titles:
+        final = t
+        for _ in range(3):  # normalizace → přesměrování
+            final = hops.get(final, final)
+        out[t] = final if final in ok else None
+    return out
+
+
+def rank_topics(titles: list[str], done: set[str], min_daily: int = 0) -> list[str]:
+    """Návrhy seřazené podle zájmu: čtenost × bonus za rostoucí trend × mírný bonus za pořadí od Claude.
+
+    Méně čtené než min_daily jdou až na konec (použijí se, jen když nic jiného neprojde).
+    """
+    canon = _canonical(titles)
+    scored = []
+    for rank, t in enumerate(titles):
+        final = canon.get(t)
+        if not final or final.lower() in done or final in [s[0] for s in scored]:
+            continue
+        try:
+            avg, trend = interest(pageviews(final))
+        except httpx.HTTPError as e:
+            log.warning("Čtenost '%s' nezjištěna: %s", final, e)
+            avg, trend = 0.0, 1.0
+        boost = min(3.0, max(1.0, trend)) ** 0.5  # 3× vyšší čtenost než obvykle → ×1,7
+        claude_bonus = 1 + 0.3 * (len(titles) - rank) / len(titles)
+        scored.append((final, avg, trend, avg * boost * claude_bonus))
+    scored.sort(key=lambda s: (s[1] < min_daily, -s[3]))
+    for final, avg, trend, score in scored:
+        log.info("Téma %-40s %7.0f čtení/den, trend ×%.1f, skóre %.0f", final, avg, trend, score)
+    return [s[0] for s in scored]
+
+
 def choose_article(cfg: ClientConfig) -> Article | None:
-    """Další téma: nejdřív vlastní fronta (wiki.topics), jinak návrhy od Claude ověřené proti Wikipedii."""
+    """Další téma: nejdřív vlastní fronta (wiki.topics), jinak návrhy od Claude seřazené podle čtenosti
+    na Wikipedii a ověřené (existuje, není rozcestník, je dost dlouhý, ještě nebyl)."""
     wc = cfg.explainer.wiki
     done = {t.lower() for t in _done(cfg)}
     candidates = [t for t in wc.topics if t.lower() not in done]
@@ -115,6 +188,11 @@ def choose_article(cfg: ClientConfig) -> Article | None:
                 + "\n".join(f"- {t}" for t in sorted(done)[-150:]))
         candidates = claude.parse(TOPIC_SYSTEM, user, TopicIdeas, label="témata Wikipedie",
                                   max_tokens=4000).titles
+        if wc.rank_by_views:
+            try:
+                candidates = rank_topics(candidates, done, wc.min_daily_views) or candidates
+            except httpx.HTTPError as e:  # bez řazení se pokračuje v pořadí od Claude
+                log.warning("Řazení témat podle čtenosti selhalo: %s", e)
     for title in candidates:
         try:
             art = fetch_article(title)
