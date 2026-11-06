@@ -506,7 +506,8 @@ def _clip_file(clip_id: int) -> Path:
 
 @app.get("/media/{clip_id}")
 def media(clip_id: int):
-    return FileResponse(_clip_file(clip_id), media_type="video/mp4")
+    # no-cache: prohlížeč se vždy zeptá (ETag) → po remix-audio / přerenderování hned nová verze
+    return FileResponse(_clip_file(clip_id), media_type="video/mp4", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/thumb/{clip_id}")
