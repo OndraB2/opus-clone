@@ -31,7 +31,7 @@ explainer:
   gameplay_dir: assets/gameplay
   gameplay_ratio: 0.3
   music_dir: assets/music/distilled   # hudba jen pro tento kanál (lo-fi / corporate, instrumentální)
-  music_volume: 0.12
+  music_gap_db: 18         # hudba o 18 dB tišší než hlas (víc = tišší); hlasitost skladeb se vyrovná sama
   cta: "Follow Distilled Ideas for one big idea every day."
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
     hook: [question, number, contrarian]   # první věta: otázka / šokující číslo / provokativní tvrzení

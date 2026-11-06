@@ -35,7 +35,7 @@ explainer:
     font_weight: Black
     uppercase: false        # Cinzel má kapitálky sám
     logo: assets/brand/stoic/logo_mark_transparent.png
-  music_volume: 0.10
+  music_gap_db: 20         # klidnější kanál → hudba ještě o kousek tišší
   cta: "Follow Marble Mind for a Stoic idea every day."
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
     hook: [question, contrarian, story]    # otázka / provokativní tvrzení / konkrétní moment z historie

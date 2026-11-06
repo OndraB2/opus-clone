@@ -247,3 +247,53 @@ def test_cleanup_removes_only_stale_files(tmp_path):
     assert cleanup(dry_run=True)["files"] == 2 and old.exists()
     cleanup()
     assert not old.exists() and not stale_search.exists() and fresh.exists()
+
+
+def test_music_gain_equalizes_quiet_and_loud_tracks(tmp_path):
+    import subprocess
+
+    from clipper.explainer.compose import loudness, music_gain_db
+
+    def tone(name, vol):
+        p = tmp_path / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=6", "-af",
+                        f"volume={vol}dB", str(p)], check=True)
+        return p
+
+    voice, quiet, loud = tone("voice.wav", -10), tone("quiet.wav", -30), tone("loud.wav", -5)
+    for track in (quiet, loud):
+        gain = music_gain_db(track, voice, gap_db=18)
+        assert abs((loudness(track) + gain) - (loudness(voice) - 18)) < 0.5  # vždy 18 dB pod hlasem
+    assert any(k.startswith("loud.wav|") for k in __import__("json").loads(
+        (tmp_path / "data" / "music_loudness.json").read_text()))  # cache (cwd = tmp_path)
+
+
+def test_remix_audio_command_keeps_video_and_uses_stored_music(tmp_path):
+    import subprocess
+
+    from typer.testing import CliRunner
+
+    from clipper.cli import app
+    from clipper.db import Clip, ClipKind, ClipStatus, Video, VideoStatus, session
+    from clipper.download import probe
+
+    (tmp_path / "config" / "clients").mkdir(parents=True)
+    (tmp_path / "config" / "clients" / "ch.yaml").write_text("mode: explainer\nexplainer: {music_dir: nic}\n")
+    d = tmp_path / "data" / "videos" / "v" / "shorts"
+    d.mkdir(parents=True)
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", "-y", *a], check=True)  # noqa: E731
+    video, voice, music = d / "short_1.mp4", d / "short_1.voice.mp3", tmp_path / "track.mp3"
+    run("-f", "lavfi", "-i", "testsrc=s=90x160:r=10:d=3", "-f", "lavfi", "-i", "sine=d=3",
+        "-c:v", "libx264", "-preset", "ultrafast", "-shortest", str(video))
+    run("-f", "lavfi", "-i", "sine=f=300:d=3", str(voice))
+    run("-f", "lavfi", "-i", "sine=f=600:d=1", str(music))
+    with session() as s:
+        s.add(Video(id="v", client="ch", source="x", status=VideoStatus.DONE))
+        s.add(Clip(id=1, video_id="v", idx=1, kind=ClipKind.SHORT, start=0, end=3, file_path=str(video),
+                   status=ClipStatus.AWAITING_APPROVAL, payload_json=f'{{"music": "{music}"}}'))
+        s.commit()
+    before = video.read_bytes()
+    res = CliRunner().invoke(app, ["remix-audio"])
+    assert res.exit_code == 0, res.output
+    assert "Přemícháno 1 z 1" in res.output
+    assert video.read_bytes() != before and abs(probe(video)["duration"] - 3) < 0.2

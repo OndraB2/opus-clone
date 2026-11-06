@@ -197,7 +197,9 @@ class ExplainerConfig(BaseModel):
     gameplay_ratio: float = 0.3  # v režimu mix: podíl segmentů s gameplayem
     stock_reuse_days: int = 30  # stejný stock záběr znovu nejdřív po tolika dnech (když je z čeho vybírat)
     music_dir: Path | None = Path("assets/music")
-    music_volume: float = 0.12
+    # O kolik dB je hudba tišší než hlas. Každá skladba i hlas se změří (LUFS), takže odstup je stejný
+    # bez ohledu na to, jak hlasitě je skladba nahraná. Větší číslo = tišší hudba (běžně 16–24).
+    music_gap_db: float = 18.0
     cta: str = "Follow for more ideas like this."
     longform: LongformConfig = Field(default_factory=LongformConfig)
     wiki: WikiConfig = Field(default_factory=WikiConfig)

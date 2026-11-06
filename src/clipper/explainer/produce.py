@@ -29,6 +29,7 @@ class Produced:
     gameplay_credits: list[str] = field(default_factory=list)
     gameplay_segment: dict | None = None  # {"file", "start"} – pro přerenderování stejným úsekem
     clean_frame: dict | None = None  # {"path", "at"} – záběr bez titulků (cover pro Instagram)
+    music: str | None = None  # použitá skladba (pro pozdější přemíchání zvuku)
 
 
 def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[float, float]],
@@ -108,10 +109,10 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     extra = [title_event(title, 0.0, min(2.8, times[0][1] + 0.5), style, width, height)] if title else []
     ass = write_ass(out.with_suffix(".ass"), words, 0.0, total, style,
                     width=width, height=height, extra_events=extra)
-    compose(shots, voice, ass, out, width, height, pick_music(ex.music_dir, seed), ex.music_volume,
-            bottom=bottom)
+    music = pick_music(ex.music_dir, seed)
+    compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom)
     return Produced(out, total, voice_name, picker.credits, times, picker.gameplay_credits,
-                    picker.gameplay_segment, _clean_frame(shots))
+                    picker.gameplay_segment, _clean_frame(shots), str(music) if music else None)
 
 
 def _clean_frame(shots: list[tuple[Shot, float, float]]) -> dict | None:

@@ -266,7 +266,7 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         c.end = c.start + res.duration
         c.description = explainer_description(p.get("description", ""), [(source_label(v), public_source_url(v))], res.credits,
                                               res.gameplay_credits)
-        extra = {"voice": res.voice, "gameplay": res.gameplay_segment}
+        extra = {"voice": res.voice, "gameplay": res.gameplay_segment, "music": res.music}
         if "instagram" in cfg.publish.platforms:
             try:  # cover pro mřížku profilu na Instagramu (zdarma, bez Claude)
                 from clipper.explainer.thumbnail import make_cover

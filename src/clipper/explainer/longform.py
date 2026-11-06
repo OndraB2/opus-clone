@@ -129,7 +129,7 @@ def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: 
         script.description, "Chapters:\n" + chapters, sources_block,
         "\n".join(["Narration: AI voice. " + credits, *res.gameplay_credits])] if x)
 
-    payload = script.model_dump()
+    payload = {**script.model_dump(), "music": res.music}
     if cfg.explainer.thumbnail.enabled:
         try:
             payload["thumbnail"] = str(make_thumbnail(cfg, out, script.title, script.description))

@@ -136,6 +136,36 @@ def thumbnail(clip_id: int, text: str = typer.Option(None, help="Vlastní text (
             typer.echo(f"Vyměněno na YouTube: https://youtube.com/watch?v={ids[0]}")
 
 
+@app.command("remix-audio")
+def remix_audio_cmd(clip_ids: list[int] = typer.Argument(None, help="ID klipů; bez ID = všechny ke schválení")):
+    """Znovu smíchá hlas a hudbu podle aktuálního music_gap_db (obraz i hlas zůstanou, nic se neplatí)."""
+    from clipper.db import ClipKind
+    from clipper.explainer.compose import pick_music, remix_audio
+
+    with session() as s:
+        q = select(Clip, Video).join(Video, Clip.video_id == Video.id)
+        q = q.where(Clip.id.in_(clip_ids)) if clip_ids else q.where(Clip.status == ClipStatus.AWAITING_APPROVAL)
+        items = list(s.exec(q))
+    done = 0
+    for c, v in items:
+        file = Path(c.file_path)
+        voice = file.with_suffix(".voice.mp3")
+        if c.kind not in (ClipKind.SHORT, ClipKind.LONGFORM) or not file.exists() or not voice.exists():
+            typer.echo(f"#{c.id}: přeskočeno (chybí video nebo uložený hlas)")
+            continue
+        if c.status == ClipStatus.PUBLISHED:
+            typer.echo(f"#{c.id}: přeskočeno (už vyšlo)")
+            continue
+        ex = get_client(v.client).explainer
+        stored = c.payload.get("music")
+        # starší klipy skladbu neukládaly: short ji má danou ID klipu, dlouhé video dostane novou
+        music = Path(stored) if stored and Path(stored).exists() else pick_music(ex.music_dir, c.id)
+        remix_audio(file, voice, music, ex.music_gap_db)
+        done += 1
+        typer.echo(f"#{c.id} {c.title[:50]}: hotovo")
+    typer.echo(f"Přemícháno {done} z {len(items)} klipů")
+
+
 @app.command("import-stats")
 def import_stats(path: Path):
     """Nahraje export z YouTube Studia (CSV nebo ZIP) pro vyhodnocení experimentů."""

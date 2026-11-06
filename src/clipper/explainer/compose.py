@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -33,6 +35,67 @@ def pick_music(music_dir: Path | None, seed: int) -> Path | None:
     return random.Random(seed).choice(tracks) if tracks else None
 
 
+def loudness(path: Path) -> float | None:
+    """Integrovaná hlasitost souboru v LUFS (EBU R128), None když měření selže."""
+    res = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-af", "ebur128",
+                          "-f", "null", "-"], capture_output=True, text=True)
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", res.stderr)
+    return float(found[-1]) if found and float(found[-1]) > -69 else None  # -70 = ticho
+
+
+def _music_loudness(track: Path) -> float | None:
+    """Hlasitost skladby s cache v data/ (měří se jen jednou, klíč = jméno + velikost + čas změny)."""
+    from clipper.config import get_settings
+
+    cache_file = get_settings().data_dir / "music_loudness.json"
+    try:
+        cache = json.loads(cache_file.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    st = track.stat()
+    key = f"{track.name}|{st.st_size}|{int(st.st_mtime)}"
+    if key not in cache:
+        cache[key] = loudness(track)
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(json.dumps(cache, indent=1, ensure_ascii=False))
+    return cache[key]
+
+
+def music_gain_db(music: Path, voice: Path, gap_db: float) -> float:
+    """Zesílení hudby (dB), aby hrála přesně gap_db pod hlasem – nezávisle na tom, jak je nahraná."""
+    vi, mi = loudness(voice), _music_loudness(music)
+    if vi is None or mi is None:
+        log.warning("Hlasitost hlasu/hudby nezměřena → hudba −24 dB")
+        return -24.0
+    gain = max(-45.0, min(6.0, (vi - gap_db) - mi))
+    log.info("Hudba %s: %.1f LUFS, hlas %.1f LUFS → %+.1f dB (odstup %.0f dB)", music.name, mi, vi, gain, gap_db)
+    return gain
+
+
+def _audio(vi: int, voice: Path, music: Path | None, gap_db: float) -> tuple[list[str], str]:
+    """Vstupy a filtr pro zvuk: hlas (vstup č. vi) + hudba o gap_db pod ním, výstup [a]."""
+    inputs = ["-i", str(voice.resolve())]
+    if not music:
+        return inputs, f"[{vi}:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+    inputs += ["-stream_loop", "-1", "-i", str(music.resolve())]
+    gain = music_gain_db(music, voice, gap_db)
+    # amix ztlumí oba vstupy stejně → poměr hlas/hudba zůstane, celkovou úroveň srovná loudnorm
+    return inputs, (f"[{vi}:a]aresample=48000[vo];[{vi + 1}:a]aresample=48000,volume={gain:.2f}dB[mu];"
+                    f"[vo][mu]amix=inputs=2:duration=first:dropout_transition=0,"
+                    f"loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+
+
+def remix_audio(video: Path, voice: Path, music: Path | None, music_gap_db: float) -> Path:
+    """Znovu smíchá zvuk hotového videa z uloženého hlasu a hudby; obraz se jen zkopíruje."""
+    tmp = video.with_suffix(".remix.mp4")
+    inputs, audio = _audio(1, voice, music, music_gap_db)
+    _run(["ffmpeg", "-y", "-v", "error", "-i", str(video.resolve()), *inputs, "-filter_complex", audio,
+          "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+          "-shortest", "-movflags", "+faststart", str(tmp.resolve())])
+    tmp.replace(video)
+    return video
+
+
 def _segment(shot: Shot, frames: int, width: int, height: int, out: Path) -> None:
     dur = frames / FPS
     vf = (f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
@@ -47,7 +110,7 @@ def _segment(shot: Shot, frames: int, width: int, height: int, out: Path) -> Non
 
 
 def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out: Path,
-            width: int, height: int, music: Path | None, music_volume: float,
+            width: int, height: int, music: Path | None, music_gap_db: float,
             bottom: Shot | None = None) -> Path:
     """shots: [(záběr, start, end)] v sekundách hlasu, souvisle od 0 do konce hlasu.
 
@@ -80,14 +143,8 @@ def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out:
         else:
             video = "[0:v]ass=subs.ass[v]"
         vi = 2 if bottom else 1  # index vstupu s hlasem
-        inputs += ["-i", str(voice.resolve())]
-        if music:
-            inputs += ["-stream_loop", "-1", "-i", str(music.resolve())]
-            audio = (f"[{vi}:a]aresample=48000[vo];[{vi + 1}:a]aresample=48000,volume={music_volume}[mu];"
-                     f"[vo][mu]amix=inputs=2:duration=first:dropout_transition=0,"
-                     f"loudnorm=I=-14:TP=-1.5:LRA=11[a]")
-        else:
-            audio = f"[{vi}:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+        audio_in, audio = _audio(vi, voice, music, music_gap_db)
+        inputs += audio_in
         _run(["ffmpeg", "-y", "-v", "error", *inputs,
               "-filter_complex", f"{video};{audio}",
               "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
