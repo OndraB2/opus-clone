@@ -22,22 +22,30 @@ PRICES = {
 }
 
 
-def parse(system: str, user: str, schema: type[T], label: str, max_tokens: int = 32000) -> T:
-    """Zavolá Claude a vrátí validovaný objekt `schema`. Při chybě vyhodí RuntimeError."""
+def parse(system: str, user: str | list[dict], schema: type[T], label: str, max_tokens: int = 32000,
+          model: str | None = None, effort: str | None = None) -> T:
+    """Zavolá Claude a vrátí validovaný objekt `schema`. Při chybě vyhodí RuntimeError.
+
+    user: text, nebo seznam bloků obsahu (text + obrázky).
+    model/effort: přepíše nastavení z .env (např. levný Haiku na kontrolu záběrů).
+    """
     s = get_settings()
+    model = model or s.claude_model
     client = anthropic.Anthropic(max_retries=4)
+    # Při odmítnutí bezpečnostním filtrem API samo zkusí doporučený záložní model (Haiku tohle nemá).
+    fallback = {} if "haiku" in model else {
+        "extra_headers": {"anthropic-beta": "server-side-fallback-2026-07-01"},
+        "extra_body": {"fallbacks": "default"}}
     try:
         # Streaming: dlouhý vstup/výstup by u ne-streamovaného požadavku mohl narazit na timeout.
         with client.messages.stream(
-            model=s.claude_model,
+            model=model,
             max_tokens=max_tokens,
             system=system,
             messages=[{"role": "user", "content": user}],
             output_format=schema,
-            output_config={"effort": s.claude_effort},
-            # Při odmítnutí bezpečnostním filtrem API samo zkusí doporučený záložní model.
-            extra_headers={"anthropic-beta": "server-side-fallback-2026-07-01"},
-            extra_body={"fallbacks": "default"},
+            output_config={"effort": effort or s.claude_effort},
+            **fallback,
         ) as stream:
             resp = stream.get_final_message()
             request_id = stream.request_id

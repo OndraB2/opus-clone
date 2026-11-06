@@ -133,6 +133,7 @@ GRADES = {
     "punchy": "eq=contrast=1.08:saturation=1.15,vignette=PI/6",
 }
 OVERSCAN = 1.12  # pro pohyb kamery: záběr o 12 % větší, výřez po něm pomalu jede
+STILL_OVERSCAN = 1.18  # u fotek výraznější pohyb (statický obraz by jinak působil mrtvě)
 PANS = [(0, 0.5, 1, 0.5), (1, 0.5, 0, 0.5), (0.5, 1, 0.5, 0), (0.5, 0, 0.5, 1), (0, 1, 1, 0), (1, 0, 0, 1)]
 
 
@@ -154,8 +155,36 @@ def remix_audio(video: Path, voice: Path, music: Path | None, music_gap_db: floa
     return video
 
 
+def _still(shot: Shot, frames: int, width: int, height: int, out: Path, pan: int | None) -> None:
+    """Fotka jako záběr: když poměr stran nesedí (portrét na šířku), celá fotka na rozmazaném
+    pozadí z ní samotné – nic se neořízne (hlavy lidí); pak pomalý posun výřezu."""
+    from PIL import Image
+
+    with Image.open(shot.path) as im:
+        iw, ih = im.size
+    sw, sh = int(width * STILL_OVERSCAN) // 2 * 2, int(height * STILL_OVERSCAN) // 2 * 2
+    fits = abs((iw / ih) / (width / height) - 1) < 0.18
+    if fits:
+        base = f"[0:v]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh}[b]"
+    else:
+        base = (f"[0:v]split[a][f];[a]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+                f"boxblur=40:4,eq=brightness=-0.12[bg];[f]scale={sw}:{sh}:force_original_aspect_ratio=decrease[fg];"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[b]")
+    x0, y0, x1, y1 = PANS[(pan or 0) % len(PANS)] if pan is not None else (0.5, 0.5, 0.5, 0.5)
+    # u fotek jen poloviční dráha kolem středu – osoba nebo budova nesmí ujet z obrazu
+    x0, y0, x1, y1 = (0.5 + (v - 0.5) * 0.5 for v in (x0, y0, x1, y1))
+    prog = f"min(n/{max(1, frames - 1)},1)"
+    graph = (f"{base};[b]crop={width}:{height}:x='(iw-ow)*({x0}+({x1 - x0})*{prog})':"
+             f"y='(ih-oh)*({y0}+({y1 - y0})*{prog})',setsar=1,format=yuv420p[v]")
+    _run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-i", str(shot.path),
+          "-filter_complex", graph, "-map", "[v]", "-frames:v", str(frames), "-c:v", "libx264",
+          "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", str(out)])
+
+
 def _segment(shot: Shot, frames: int, width: int, height: int, out: Path, pan: int | None = None) -> None:
     """pan: index pohybu z PANS (pomalý posun výřezu, „Ken Burns“), None = statický záběr."""
+    if shot.still and shot.path is not None:
+        return _still(shot, frames, width, height, out, pan)
     dur = frames / FPS
     if pan is None:
         vf = (f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"

@@ -33,6 +33,7 @@ class Produced:
     clean_frame: dict | None = None  # {"path", "at"} – záběr bez titulků (cover pro Instagram)
     music: str | None = None  # použitá skladba (pro pozdější přemíchání zvuku)
     sfx: list = field(default_factory=list)  # [[čas, soubor]] zvukové efekty (pro přemíchání)
+    photo_credits: list[str] = field(default_factory=list)  # autoři použitých fotek (Wikimedia Commons)
 
 
 STOPWORDS = {"the", "and", "for", "that", "this", "with", "you", "your", "are", "was", "but", "not", "they",
@@ -96,16 +97,23 @@ def plan_sfx(ex, shots, words, keywords: set[str], seed: int, title: bool,
 
 
 def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[float, float]],
-                allow_gameplay: bool = True) -> list[tuple[Shot, float, float]]:
+                allow_gameplay: bool = True, prefer: dict | None = None, avoid: dict | None = None,
+                stills: list | None = None) -> list[tuple[Shot, float, float]]:
+    """prefer/avoid: výsledek kontroly záběrů po větách; stills: (fotka, kredit) nebo None po větách."""
     out = []
-    for kws, (start, end) in zip(broll, times):
+    for k, (kws, (start, end)) in enumerate(zip(broll, times)):
         span = end - start
+        if stills and k < len(stills) and stills[k]:  # fotka přes celou větu, pohyb dodá compose
+            path, credit = stills[k]
+            out.append((Shot(Path(path), 0.0, span, credit=credit, still=True), start, end))
+            continue
         n = max(1, round(span / MAX_SHOT))
         step = span / n
         for k in range(n):
             s, e = start + k * step, start + (k + 1) * step
             rotated = kws[k % len(kws):] + kws[:k % len(kws)] if kws else []
-            out.append((picker.shot(rotated, e - s, allow_gameplay=allow_gameplay), s, e))
+            out.append((picker.shot(rotated, e - s, allow_gameplay=allow_gameplay,
+                                    prefer=(prefer or {}).get(k), avoid=(avoid or {}).get(k)), s, e))
     return picker.finalize(out)  # gameplay záběry z jednoho úseku přesně potřebné délky
 
 
@@ -128,12 +136,17 @@ def _speed_up(voice: Path, total: float, max_seconds: float) -> float:
 def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Path, *,
             landscape: bool = False, title: str | None = None, seed: int = 0,
             gameplay_hint: dict | None = None, background: str | None = None,
-            emphasis: list[list[str]] | None = None, graphics: list[dict | None] | None = None) -> Produced:
+            emphasis: list[list[str]] | None = None, graphics: list[dict | None] | None = None,
+            stills: list[tuple[str, str] | None] | None = None, chapters: list[tuple[int, str]] | None = None,
+            lower_thirds: list[dict | None] | None = None) -> Produced:
     """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka).
 
     background: přepíše explainer.background (varianta experimentu).
     emphasis: klíčová slova každé věty k barevnému zvýraznění (jinak se zvýrazní čísla).
     graphics: infografika ke každé větě (scripts.Graphic jako dict) nebo None.
+    stills: fotka ke každé větě jako (soubor, kredit) nebo None (wiki dokumenty).
+    chapters: [(index věty, název)] – karta kapitoly na začátku věty.
+    lower_thirds: popisek jména ke každé větě ({"name", "detail"}) nebo None.
     """
     ex = cfg.explainer
     if background:
@@ -157,14 +170,16 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
         log.warning("layout: split potřebuje gameplay v %s → celá obrazovka", ex.gameplay_dir)
         layout = "full"
     bottom = None
+    only_gameplay = layout != "split" and ex.background == "gameplay" and bool(picker.gameplay)
+    prefer, avoid = ({}, {}) if only_gameplay else _verify(ex, picker, lines, broll, times, stills)
     if layout == "split":
         # nahoře záběry k větám (bez gameplaye), dole jeden souvislý kus gameplaye
-        shots = _plan_shots(picker, broll, times, allow_gameplay=False)
+        shots = _plan_shots(picker, broll, times, allow_gameplay=False, prefer=prefer, avoid=avoid, stills=stills)
         bottom = picker.gameplay_track(total).take(total)
-    elif ex.background == "gameplay" and picker.gameplay:
+    elif only_gameplay:
         shots = [(picker.gameplay_track(total).take(total), 0.0, total)]  # souvislý gameplay, žádné skoky
-    else:
-        shots = _plan_shots(picker, broll, times)  # mix: gameplay úseky na sebe navazují
+    else:  # mix: gameplay úseky na sebe navazují
+        shots = _plan_shots(picker, broll, times, prefer=prefer, avoid=avoid, stills=stills)
 
     style = cfg.subtitles
     if layout == "split":  # titulky na švu mezi polovinami
@@ -178,44 +193,93 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
                     width=width, height=height, extra_events=extra, keywords=keywords)
     music = pick_music(ex.music_dir, seed)
     gfx_dir = out.parent / f".gfx_{out.stem}"
-    overlays = _render_graphics(cfg, graphics, times, total, width, height, style.highlight, gfx_dir,
-                                skip_first=bool(title))
+    overlays = _overlays(cfg, graphics, chapters, lower_thirds, times, total, width, height, style.highlight,
+                         gfx_dir, skip_first=bool(title))
     # efekty jen u shortů – v 9minutovém videu by „whoosh“ každé 4 s obtěžoval
-    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title), [o[1] for o in overlays])
+    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title),
+                                        [o[1] for o in overlays if o[3] == "graphic"])
     try:
         compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom,
                 motion=ex.motion, grade=ex.grade, fonts_dir=style.fonts_dir, sfx=sfx, sfx_gap_db=ex.sfx_gap_db,
                 progress_color=(style.highlight if ex.progress_bar and not landscape else None),
-                overlays=overlays)
+                overlays=[o[:3] for o in overlays])
     finally:
         shutil.rmtree(gfx_dir, ignore_errors=True)
     return Produced(out, total, voice_name, picker.credits, times, picker.gameplay_credits,
                     picker.gameplay_segment, _clean_frame(shots), str(music) if music else None,
-                    [[round(t, 3), str(p)] for t, p in sfx])
+                    [[round(t, 3), str(p)] for t, p in sfx],
+                    list(dict.fromkeys(s[1] for s in stills or [] if s)))
 
 
-def _render_graphics(cfg, graphics, times, total, width, height, color, gfx_dir: Path,
-                     skip_first: bool) -> list[tuple[Path, float, float]]:
-    """Infografiky k větám: zobrazí se po dobu věty (2,2–5 s), nikdy přes úvodní nadpis."""
-    from clipper.explainer.graphics import render
+def _verify(ex, picker: BrollPicker, lines, broll, times, stills) -> tuple[dict, dict]:
+    """Kontrola záběrů: {věta: preferovaní kandidáti}, {věta: zamítnuté uid}. Při chybě prázdné."""
+    if not ex.verify_broll or not picker._providers():
+        return {}, {}
+    items = []
+    for k, (kws, (start, end)) in enumerate(zip(broll, times)):
+        if (stills and k < len(stills) and stills[k]) or not kws:
+            continue
+        cands = picker.candidates(kws, min(end - start, MAX_SHOT), ex.verify_candidates)
+        if len(cands) >= 2:
+            items.append((k, lines[k], cands))
+    if not items:
+        return {}, {}
+    from clipper.explainer.verify import choose
+    try:
+        prefer = choose(items, ex.verify_model)
+    except Exception:  # noqa: BLE001 – bez kontroly se záběry vyberou postaru
+        log.exception("Kontrola záběrů selhala")
+        return {}, {}
+    avoid = {k: {c.uid for c in cands} - {c.uid for c in prefer.get(k, [])} for k, _, cands in items}
+    return prefer, avoid
+
+
+def _overlays(cfg, graphics, chapters, lower_thirds, times, total, width, height, color, gfx_dir: Path,
+              skip_first: bool) -> list[tuple[Path, float, float, str]]:
+    """Animované vrstvy přes záběr: karty kapitol > infografiky > popisky jmen (nikdy přes sebe).
+
+    Vrací [(vzor snímků, start, konec, druh)].
+    """
+    from clipper.explainer import graphics as gx
     from clipper.explainer.scripts import Graphic
 
-    out = []
+    out: list[tuple[Path, float, float, str]] = []
+
+    def free(start, end):
+        return all(end + 0.3 <= s or start >= e + 0.3 for _, s, e, _ in out)
+
+    def add(kind, start, end, make, min_len: float = 1.5):
+        end = min(total - 0.2, end)
+        later = [s for _, s, _, _ in out if s > start]
+        if not free(start, end) and later and free(start, min(later) - 0.3):
+            end = min(later) - 0.3  # zkrátit, ať nepřekryje pozdější vrstvu
+        if end - start < min_len or not free(start, end):
+            return
+        try:
+            pattern = make()
+        except Exception:  # noqa: BLE001 – bez vrstvy video vznikne i tak
+            log.exception("Vrstva %s v %.1f s selhala", kind, start)
+            return
+        if pattern:
+            out.append((pattern, start, end, kind))
+
+    for n, (i, name) in enumerate(chapters or [], 1):
+        if i < len(times):
+            add("chapter", times[i][0], times[i][0] + 2.8, lambda i=i, n=n, name=name: gx.render_chapter(
+                cfg, n, name, width, height, color, gfx_dir / f"c{i}"))
     for i, g in enumerate(graphics or []):
         if not g or i >= len(times) or (skip_first and i == 0):
             continue
         start = times[i][0] + 0.15
-        end = min(total - 0.2, max(start + 2.2, min(times[i][1], start + 5.0)))
-        if end - start < 1.5 or (out and start < out[-1][2] + 0.5):
+        add("graphic", start, max(start + 2.2, min(times[i][1], start + 5.0)),
+            lambda i=i, g=g: gx.render(cfg, Graphic.model_validate(g), width, height, color, gfx_dir / f"g{i}"))
+    for i, lt in enumerate(lower_thirds or []):
+        if not lt or not lt.get("name") or i >= len(times):
             continue
-        try:
-            pattern = render(cfg, Graphic.model_validate(g), width, height, color, gfx_dir / f"g{i}")
-        except Exception:  # noqa: BLE001 – bez grafiky video vznikne i tak
-            log.exception("Infografika u věty %d selhala", i)
-            continue
-        if pattern:
-            out.append((pattern, start, end))
-    return out
+        start = times[i][0] + 0.3
+        add("lower", start, start + 4.0, lambda i=i, lt=lt: gx.render_lower_third(
+            cfg, lt["name"], lt.get("detail", ""), width, height, color, gfx_dir / f"l{i}"), min_len=2.5)
+    return sorted(out, key=lambda o: o[1])
 
 
 def _clean_frame(shots: list[tuple[Shot, float, float]]) -> dict | None:

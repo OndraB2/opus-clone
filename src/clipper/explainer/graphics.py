@@ -221,3 +221,65 @@ def render(cfg: ClientConfig, g, width: int, height: int, color: str, out_dir: P
         img.alpha_composite(layer)
         img.save(out_dir / f"f_{n:03d}.png", compress_level=1)
     return out_dir / "f_%03d.png"
+
+
+# ---------------------------------------------------------------- karty kapitol a popisky jmen
+
+def _frames(width: int, height: int, out_dir: Path, draw, dim: int) -> Path:
+    """Společná smyčka: úvodní animace (ztmavení `dim`, vyjetí obsahu), snímky do out_dir."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for n in range(int(ANIM * FPS)):
+        t = n / FPS
+        a = _ease(t / 0.3)
+        img = Image.new("RGBA", (width, height), (0, 0, 0, int(dim * a)))
+        layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw(ImageDraw.Draw(layer), _ease((t - 0.05) / (ANIM - 0.3)))
+        if a < 1:
+            layer.putalpha(layer.getchannel("A").point(lambda v, a=a: int(v * a)))
+        img.alpha_composite(layer)
+        img.save(out_dir / f"f_{n:03d}.png", compress_level=1)
+    return out_dir / "f_%03d.png"
+
+
+def render_chapter(cfg: ClientConfig, number: int, title: str, width: int, height: int, color: str,
+                   out_dir: Path) -> Path:
+    """Karta kapitoly přes ztmavený záběr: „CHAPTER 2“ + název."""
+    c = _Canvas(cfg, width, height, color)
+    cy = height * 0.46
+    label = f"CHAPTER {number}" if c.upper else f"Chapter {number}"
+    t = title.upper() if c.upper else title
+    tf = c.fit(t, 110, width * 0.84) if c.font(110).getlength(t) <= width * 1.6 else c.font(80)
+    lines = c.wrap(t, tf, width * 0.84, max_lines=2)
+
+    def draw(d, p):
+        off = (1 - p) * 30 * c.u
+        c.text(d, (width / 2, cy - 120 * c.u + off), label, c.font(44), c.accent)
+        bar = 160 * c.u * p
+        d.rounded_rectangle((width / 2 - bar / 2, cy - 78 * c.u, width / 2 + bar / 2, cy - 68 * c.u),
+                            radius=int(5 * c.u), fill=c.accent)
+        for i, ln in enumerate(lines):
+            c.text(d, (width / 2, cy + (10 + i * tf.size * 1.12) + off), ln, tf, WHITE)
+    return _frames(width, height, out_dir, draw, dim=175)
+
+
+def render_lower_third(cfg: ClientConfig, name: str, detail: str, width: int, height: int, color: str,
+                       out_dir: Path) -> Path:
+    """Popisek jména vlevo dole (nad titulky): pruh v barvě kanálu, jméno a role/rok."""
+    c = _Canvas(cfg, width, height, color)
+    nf, df = c.fit(name, 54, width * 0.42), c.fit(detail, 34, width * 0.42)
+    x0 = width * 0.05
+    y0 = height * (0.62 if width > height else 0.70)
+    w = max(nf.getlength(name), df.getlength(detail) if detail else 0) + 70 * c.u
+    h = (130 if detail else 90) * c.u
+
+    def draw(d, p):
+        shown = w * p
+        d.rounded_rectangle((x0, y0, x0 + max(12 * c.u, shown), y0 + h), radius=int(10 * c.u),
+                            fill=(10, 10, 12, 190))
+        d.rectangle((x0, y0, x0 + 10 * c.u, y0 + h), fill=c.accent)
+        if p > 0.35:  # text až když panel vyjel
+            q = min(1.0, (p - 0.35) / 0.4)
+            d.text((x0 + 34 * c.u, y0 + 22 * c.u), name, font=nf, fill=(255, 255, 255, int(255 * q)), anchor="lt")
+            if detail:
+                d.text((x0 + 34 * c.u, y0 + 84 * c.u), detail, font=df, fill=(*GREY[:3], int(255 * q)), anchor="lt")
+    return _frames(width, height, out_dir, draw, dim=0)

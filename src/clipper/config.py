@@ -209,6 +209,10 @@ class ExplainerConfig(BaseModel):
     # Hlasitost se měří jako u hudby; sfx_gap_db = o kolik dB jsou efekty tišší než hlas.
     sfx_dir: Path | None = Path("assets/sfx")
     sfx_gap_db: float = 12.0
+    # Kontrola záběrů: Claude z náhledů několika kandidátů vybere ten, který k větě opravdu sedí.
+    verify_broll: bool = True
+    verify_model: str = "claude-haiku-5-5"  # levný model stačí (≈ 0,001 $ za short)
+    verify_candidates: int = 4
     cta: str = "Follow for more ideas like this."
     longform: LongformConfig = Field(default_factory=LongformConfig)
     wiki: WikiConfig = Field(default_factory=WikiConfig)

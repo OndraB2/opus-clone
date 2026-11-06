@@ -35,6 +35,7 @@ class Stock:
     url: str
     user: str
     source: str  # "Pexels" | "Pixabay"
+    thumb: str = ""  # náhledový obrázek (pro kontrolu záběrů)
 
 
 @dataclass
@@ -45,6 +46,7 @@ class Shot:
     loop: bool = False  # zdroj je kratší → opakovat
     credit: str = ""  # autor záběru (do popisku)
     pending: bool = False  # gameplay, jehož přesné místo se doplní až po naplánování (finalize)
+    still: bool = False  # fotka (Wikimedia Commons) – statický obrázek, pohyb dodá compose
 
 
 class GameplayTrack:
@@ -156,13 +158,14 @@ class BrollPicker:
         track = self.gameplay_track(need)
         return [(track.take(e - s) if shot.pending else shot, s, e) for shot, s, e in shots]
 
-    def shot(self, keywords: list[str], duration: float, allow_gameplay: bool = True) -> Shot:
+    def shot(self, keywords: list[str], duration: float, allow_gameplay: bool = True,
+             prefer: list[Stock] | None = None, avoid: set[str] | None = None) -> Shot:
         mode = self.cfg.background
         has_stock = bool(self._providers())
         want_gameplay = allow_gameplay and (
             mode == "gameplay" or (mode == "mix" and self.rng.random() < self.cfg.gameplay_ratio))
         if not want_gameplay and has_stock:
-            s = self._stock(keywords, duration)
+            s = self._stock(keywords, duration, prefer, avoid)
             if s:
                 return s
         if allow_gameplay and self.gameplay:
@@ -211,7 +214,8 @@ class BrollPicker:
                 continue
             f = min(good, key=lambda f: abs(min(f["width"], f["height"]) - 1080))
             out.append(Stock(f"pexels_{v['id']}_{f['id']}", float(v.get("duration", 0)), f["width"],
-                             f["height"], f["link"], (v.get("user") or {}).get("name", ""), "Pexels"))
+                             f["height"], f["link"], (v.get("user") or {}).get("name", ""), "Pexels",
+                             v.get("image", "")))
         return out
 
     def _search_pixabay(self, query: str) -> list[Stock]:
@@ -229,33 +233,59 @@ class BrollPicker:
             if not good:
                 continue
             v = min(good, key=lambda v: abs(min(v["width"], v["height"]) - 1080))
+            thumb = ((h.get("videos") or {}).get("small") or {}).get("thumbnail") or v.get("thumbnail", "")
             out.append(Stock(f"pixabay_{h['id']}_{v['width']}", float(h.get("duration", 0)), v["width"],
-                             v["height"], v["url"], h.get("user", ""), "Pixabay"))
+                             v["height"], v["url"], h.get("user", ""), "Pixabay", thumb))
         return out
 
-    def _stock(self, keywords: list[str], duration: float) -> Shot | None:
-        portrait = self.orientation == "portrait"
+    def _pool(self, kw: str, duration: float) -> list[Stock]:
+        """Kandidáti pro klíčové slovo seřazení od nejvhodnějšího (čerstvé, správná orientace, délka)."""
         fetchers = {"pexels": self._search_pexels, "pixabay": self._search_pixabay}
+        pool: list[Stock] = []
+        for prov in self._providers():
+            pool += self._cached_search(prov, kw, fetchers[prov])
+        pool = [c for c in pool if c.uid not in self.used and c.duration >= 3]
+        if not pool:
+            return []
+        # Záběry použité v posledních N dnech jdou až na konec (kanál nepůsobí šablonovitě)
+        now = time.time()
+        fresh = [c for c in pool if now - self._stock_mem.get(c.uid, 0) > self.cfg.stock_reuse_days * 86400]
+        if fresh:
+            pool = fresh
+        else:
+            pool.sort(key=lambda c: self._stock_mem.get(c.uid, 0))
+        # Přednost: správná orientace (Pixabay má hlavně videa na šířku – ta se jinak ořežou na střed),
+        # pak dost dlouhé záběry
+        portrait = self.orientation == "portrait"
+        same = [c for c in pool if (c.height > c.width) == portrait]
+        pool = same or pool
+        long_enough = [c for c in pool if c.duration >= duration + 0.5]
+        return long_enough + [c for c in pool if c not in long_enough]
+
+    def candidates(self, keywords: list[str], duration: float, n: int) -> list[Stock]:
+        """Až n různých kandidátů s náhledem napříč klíčovými slovy věty (pro kontrolu záběrů)."""
+        out: list[Stock] = []
         for kw in keywords:
-            pool: list[Stock] = []
-            for prov in self._providers():
-                pool += self._cached_search(prov, kw, fetchers[prov])
-            pool = [c for c in pool if c.uid not in self.used and c.duration >= 3]
-            if not pool:
-                continue
-            # Záběry použité v posledních N dnech jdou až na konec (kanál nepůsobí šablonovitě)
-            now = time.time()
-            fresh = [c for c in pool if now - self._stock_mem.get(c.uid, 0) > self.cfg.stock_reuse_days * 86400]
-            if fresh:
-                pool = fresh
+            for c in self._pool(kw, duration)[:6]:
+                if c.thumb and c.uid not in {x.uid for x in out}:
+                    out.append(c)
+                if len(out) >= n:
+                    return out
+        return out
+
+    def _stock(self, keywords: list[str], duration: float, prefer: list[Stock] | None = None,
+               avoid: set[str] | None = None) -> Shot | None:
+        # Nejdřív záběry, které při kontrole vybral Claude (v pořadí vhodnosti)
+        options = [[c] for c in (prefer or []) if c.uid not in self.used]
+        options += [kw for kw in keywords]
+        for opt in options:
+            if isinstance(opt, list):
+                c = opt[0]
             else:
-                pool.sort(key=lambda c: self._stock_mem.get(c.uid, 0))
-            # Přednost: správná orientace (Pixabay má hlavně videa na šířku – ta se jinak ořežou na střed),
-            # pak dost dlouhé záběry; mírná náhodnost proti opakování stejných videí
-            same = [c for c in pool if (c.height > c.width) == portrait]
-            pool = same or pool
-            long_enough = [c for c in pool if c.duration >= duration + 0.5]
-            c = self.rng.choice((long_enough or pool)[:6])
+                pool = [c for c in self._pool(opt, duration) if c.uid not in (avoid or ())]  # zamítnuté pryč
+                if not pool:
+                    continue
+                c = self.rng.choice(pool[:6])  # mírná náhodnost proti opakování stejných videí
             path = self.cache / f"{c.uid}.mp4"
             if not path.exists():
                 try:

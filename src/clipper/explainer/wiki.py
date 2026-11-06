@@ -54,6 +54,10 @@ promise of what the viewer will learn.
 - 4-6 chapters in chronological or dramatic order, smooth transitions, one clear lesson at the end \
 of each chapter.
 - Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Real photos: when a photo list is provided, set `photo` on sentences the photo truly shows (a person, \
+place, product or event being discussed) - roughly every second or third sentence while relevant, each \
+photo at most twice, never a mismatched one.
+- Add a `lower_third` (name + role/year) the first time each key person or company appears - at most 6.
 - Mark 0-2 emphasis words per sentence. Add an animated `graphic` to at most one sentence per chapter: \
 a timeline of key dates, a counter for a striking number or a comparison - only with values from the article.
 - Outro: the single biggest lesson from the story and a subscribe call-to-action."""
@@ -145,13 +149,21 @@ def _build_wiki_longform(cfg: ClientConfig, topic: str | None = None, force: boo
         log.warning("Wiki long-form %s: žádné vhodné téma", cfg.name)
         return None
     log.info("Wiki long-form %s: %s (%d znaků)", cfg.name, art.title, len(art.text))
-    user = (f"Write the video in {cfg.explainer.language}. Article: {art.title}\n\n"
+    from clipper.explainer.commons import article_photos, prompt_list
+    try:
+        photos = article_photos(art.title)
+    except httpx.HTTPError as e:
+        log.warning("Fotky z Commons pro '%s' nenačteny: %s", art.title, e)
+        photos = []
+    log.info("Wiki long-form %s: %d volných fotek z Commons", cfg.name, len(photos))
+    photo_block = (f"\n\nReal photos you can show (Wikimedia Commons):\n{prompt_list(photos)}" if photos else "")
+    user = (f"Write the video in {cfg.explainer.language}. Article: {art.title}{photo_block}\n\n"
             f"<article>\n{art.text}\n</article>")
     script = claude.parse(DOC_SYSTEM, user, LongScript, label="wiki scénář")
     slug = re.sub(r"[^a-z0-9]+", "-", art.title.lower()).strip("-")[:60]
     vid = f"wiki:{cfg.name}:{slug}"
     sources = f"Source:\n• Wikipedia – {art.title}: {art.url} (CC BY-SA 4.0)"
-    clip = render_long(cfg, vid, script, sources, score=80)
+    clip = render_long(cfg, vid, script, sources, score=80, photos=photos)
     with session() as s:
         v = s.get(Video, vid)
         v.page_url = art.url

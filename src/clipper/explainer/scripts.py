@@ -34,6 +34,11 @@ class Graphic(BaseModel):
     items: list[GraphicItem]
 
 
+class LowerThird(BaseModel):
+    name: str = Field(description="Person, company or place name, max 30 characters")
+    detail: str = Field(default="", description="Role and/or year, max 40 characters, e.g. 'Founder & CEO, 2003'")
+
+
 class Line(BaseModel):
     text: str = Field(description="One spoken sentence of the narration")
     broll: list[str] = Field(description="2-3 concrete visual stock-footage search terms in English, "
@@ -44,6 +49,11 @@ class Line(BaseModel):
     graphic: Graphic | None = Field(default=None, description=(
         "Optional animated infographic shown while this sentence is spoken. Only for a real number, "
         "comparison or sequence of dates stated in the source - never invent or estimate values."))
+    photo: str = Field(default="", description=(
+        "Long-form documentaries only: ID of a real photo from the provided list (e.g. 'P3') that shows "
+        "what this sentence is about; empty when none fits"))
+    lower_third: LowerThird | None = Field(default=None, description=(
+        "Long-form only: on-screen name caption when a key person, company or place is first introduced"))
 
 
 class Script(BaseModel):

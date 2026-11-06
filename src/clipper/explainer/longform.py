@@ -42,6 +42,7 @@ add context, concrete examples and practical takeaways. Never quote at length.
 - Intro: a strong hook in the first sentence and a clear promise of what the viewer will learn.
 - One chapter per idea, in the most compelling order, with smooth transitions between chapters.
 - Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Add a `lower_third` (name + role/year) the first time a key person or company appears - at most 4.
 - Mark 0-2 emphasis words per sentence. Add an animated `graphic` (counter / compare / timeline) to at \
 most one sentence per chapter, only for real numbers or dates from the ideas - never invented.
 - Outro: tie the ideas together into one lesson and ask viewers to subscribe."""
@@ -105,8 +106,35 @@ def _build_longform(cfg: ClientConfig, force: bool = False) -> Clip | None:
     return clip
 
 
-def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: str, score: int) -> Clip:
-    """Společný render dlouhého videa: kapitoly → hlas → záběry 16:9 → popisek s kapitolami → klip."""
+def _stills(lines: list[Line], photos: list) -> list[tuple[str, str] | None]:
+    """Fotky z Commons k větám podle ID od Claude (každá nejvýš dvakrát, stahují se jen použité)."""
+    from clipper.explainer.commons import download
+
+    by_id = {p.id: p for p in photos or []}
+    used: dict[str, int] = {}
+    paths: dict[str, object] = {}
+    out: list[tuple[str, str] | None] = []
+    for ln in lines:
+        p = by_id.get((ln.photo or "").strip().upper())
+        if not p or used.get(p.id, 0) >= 2:
+            out.append(None)
+            continue
+        if p.id not in paths:
+            paths[p.id] = download(p)
+        if not paths[p.id]:
+            out.append(None)
+            continue
+        used[p.id] = used.get(p.id, 0) + 1
+        out.append((str(paths[p.id]), p.credit))
+    return out
+
+
+def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: str, score: int,
+                photos: list | None = None) -> Clip:
+    """Společný render dlouhého videa: kapitoly → hlas → záběry 16:9 → popisek s kapitolami → klip.
+
+    photos: fotky z Wikimedia Commons (commons.Photo), na které se scénář odkazuje polem `photo`.
+    """
     lines: list[Line] = list(script.intro)
     chapter_starts = [("Intro", 0)]
     for ch in script.chapters:
@@ -124,13 +152,21 @@ def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: 
     out = video_dir(vid) / "longform.mp4"
     res = produce([ln.text for ln in lines], [ln.broll for ln in lines], cfg, out,
                   landscape=True, seed=abs(hash(vid)) % 1000, emphasis=[ln.emphasis for ln in lines],
-                  graphics=[ln.graphic.model_dump() if ln.graphic else None for ln in lines])
+                  graphics=[ln.graphic.model_dump() if ln.graphic else None for ln in lines],
+                  stills=_stills(lines, photos), chapters=[(i, t) for t, i in chapter_starts[1:-1]],
+                  lower_thirds=[ln.lower_third.model_dump() if ln.lower_third else None for ln in lines])
 
     chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
     credits = f"Stock footage: {', '.join(res.credits[:8])}" if res.credits else ""
-    description = "\n\n".join(x for x in [
-        script.description, "Chapters:\n" + chapters, sources_block,
-        "\n".join(["Narration: AI voice. " + credits, *res.gameplay_credits])] if x)
+    photo_block = ("Photos (Wikimedia Commons):\n" + "\n".join(f"• {c}" for c in res.photo_credits)
+                   if res.photo_credits else "")
+    parts = [script.description, "Chapters:\n" + chapters, sources_block, photo_block,
+             "\n".join(["Narration: AI voice. " + credits, *res.gameplay_credits])]
+    description = "\n\n".join(x for x in parts if x)
+    if len(description) > 4900 and photo_block:  # limit YouTube 5000 znaků → kredity bez odkazů
+        parts[3] = "Photos (Wikimedia Commons):\n" + "\n".join(
+            f"• {c.rsplit(' – ', 1)[0]}" for c in res.photo_credits)
+        description = "\n\n".join(x for x in parts if x)[:4990]
 
     payload = {**script.model_dump(), "music": res.music}
     if cfg.explainer.thumbnail.enabled:
