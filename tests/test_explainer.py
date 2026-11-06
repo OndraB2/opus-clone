@@ -297,3 +297,67 @@ def test_remix_audio_command_keeps_video_and_uses_stored_music(tmp_path):
     assert res.exit_code == 0, res.output
     assert "Přemícháno 1 z 1" in res.output
     assert video.read_bytes() != before and abs(probe(video)["duration"] - 3) < 0.2
+
+
+def test_keywords_colored_and_active_word_pops():
+    from clipper.config import SubtitleStyle
+    from clipper.explainer.produce import keyword_tokens
+    from clipper.subtitles import build_ass, title_event
+    from clipper.transcribe import Word
+
+    kw = keyword_tokens(["It made $20 billion.", "The founder said no."], [[], ["founder", "the"]])
+    assert kw == {"20", "founder"}  # čísla automaticky, výplňová slova pryč
+    ws = [Word(w=w, s=i * 0.3, e=i * 0.3 + 0.25) for i, w in enumerate("It made $20 billion".split())]
+    ass = build_ass(ws, 0, 2, SubtitleStyle(uppercase=True), keywords=kw)
+    events = [ln for ln in ass.splitlines() if ln.startswith("Dialogue: 0")]
+    hl = "\\c&H0000D4FF"
+    with20 = [e for e in events if "$20" in e]
+    assert len(with20) == 3 and all(f"{{{hl}}}$20" in e or f"{hl}\\fscx" in e for e in with20)  # barva pořád
+    assert "\\t(0,70,\\fscx120\\fscy120)\\t(70,160,\\fscx112\\fscy112)}IT" in events[0]  # „IT“ poskočí
+    assert hl not in events[0].split("MADE")[0]  # obyčejné slovo barvu nedostane
+    title = title_event("Hello world", 0, 2, SubtitleStyle(title_box=True))
+    assert ",Title," in title and "Style: Title" in ass
+
+
+def test_plan_sfx_cuts_pops_and_spacing(tmp_path):
+    from clipper.config import ExplainerConfig
+    from clipper.explainer.broll import Shot
+    from clipper.explainer.produce import _cut_times, plan_sfx
+    from clipper.transcribe import Word
+
+    for kind in ("whoosh", "pop", "hit"):
+        (tmp_path / kind).mkdir()
+        (tmp_path / kind / f"{kind}.wav").write_bytes(b"x")
+    from pathlib import Path
+    g, s1, s2 = Path("g.mp4"), Path("a.mp4"), Path("b.mp4")
+    shots = [(Shot(s1, 0, 4, credit="x"), 0, 4), (Shot(s2, 0, 1, credit="x"), 4, 5),
+             (Shot(g, 10, 3), 5, 8), (Shot(g, 13, 3), 8, 11), (Shot(s1, 0, 3, credit="x"), 11, 14)]
+    assert _cut_times(shots) == [4, 5, 11]  # navazující gameplay (8 s) není střih
+    words = [Word(w="profit", s=2.0, e=2.3), Word(w="94%", s=9.0, e=9.3), Word(w="94", s=9.5, e=9.8)]
+    ev = plan_sfx(ExplainerConfig(sfx_dir=tmp_path), shots, words, {"94"}, 0, title=True)
+    kinds = [(round(t, 2), p.parent.name) for t, p in ev]
+    assert kinds == [(0.0, "hit"), (3.85, "whoosh"), (9.0, "pop"), (10.85, "whoosh")]  # 5 s < 2 s od 4 s
+    assert plan_sfx(ExplainerConfig(sfx_dir=tmp_path / "nic"), shots, words, {"94"}, 0, True) == []
+
+
+def test_compose_with_motion_grade_progress_and_sfx(tmp_path):
+    import subprocess
+
+    from clipper.config import SubtitleStyle
+    from clipper.download import probe
+    from clipper.explainer.broll import Shot
+    from clipper.explainer.compose import compose
+    from clipper.subtitles import write_ass
+    from clipper.transcribe import Word
+
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", "-y", *a], check=True)  # noqa: E731
+    clip, voice, fx = tmp_path / "s.mp4", tmp_path / "v.wav", tmp_path / "fx.wav"
+    run("-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", str(clip))
+    run("-f", "lavfi", "-i", "sine=f=300:d=2", str(voice))
+    run("-f", "lavfi", "-i", "sine=f=900:d=0.2", str(fx))
+    ass = write_ass(tmp_path / "s.ass", [Word(w="ahoj", s=0.1, e=0.8)], 0, 2, SubtitleStyle(), width=180,
+                    height=320, keywords={"ahoj"})
+    out = compose([(Shot(clip, 0, 1, credit="x"), 0, 1), (Shot(clip, 1, 1, credit="x"), 1, 2)], voice, ass,
+                  tmp_path / "out.mp4", 180, 320, None, 18, motion=True, grade="warm", progress_color="#FFD400",
+                  sfx=[(0.0, fx), (1.0, fx)])
+    assert abs(probe(out)["duration"] - 2) < 0.2

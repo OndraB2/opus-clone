@@ -160,7 +160,8 @@ def remix_audio_cmd(clip_ids: list[int] = typer.Argument(None, help="ID klipů; 
         stored = c.payload.get("music")
         # starší klipy skladbu neukládaly: short ji má danou ID klipu, dlouhé video dostane novou
         music = Path(stored) if stored and Path(stored).exists() else pick_music(ex.music_dir, c.id)
-        remix_audio(file, voice, music, ex.music_gap_db)
+        sfx = [(t, Path(f)) for t, f in c.payload.get("sfx") or [] if Path(f).exists()]
+        remix_audio(file, voice, music, ex.music_gap_db, sfx, ex.sfx_gap_db)
         done += 1
         typer.echo(f"#{c.id} {c.title[:50]}: hotovo")
     typer.echo(f"Přemícháno {done} z {len(items)} klipů")

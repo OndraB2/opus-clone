@@ -35,6 +35,10 @@ explainer:
     font_weight: Black
     uppercase: false        # Cinzel má kapitálky sám
     logo: assets/brand/stoic/logo_mark_transparent.png
+  grade: warm               # teplé, mírně odbarvené („mramor a zlato“)
+  motion: true
+  progress_bar: true
+  sfx_dir: assets/sfx
   music_gap_db: 20         # klidnější kanál → hudba ještě o kousek tišší
   cta: "Follow Marble Mind for a Stoic idea every day."
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
@@ -46,7 +50,10 @@ explainer:
     publish_time: "17:00"
 
 subtitles:
-  font: "DejaVu Sans"
+  font: "Cinzel Black"      # antický styl kanálu (statický řez v assets/brand/fonts/subtitles)
+  fonts_dir: assets/brand/fonts/subtitles
+  bold: false
+  title_box: true           # úvodní nadpis ve zlatém pruhu
   size: 84
   highlight: "#E8C27A"        # teplá zlatá místo žluté Distilled Ideas
   uppercase: true

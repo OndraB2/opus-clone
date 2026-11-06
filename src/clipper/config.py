@@ -84,6 +84,7 @@ class SubtitleStyle(BaseModel):
     position_y: float = 0.70  # svislá pozice středu titulku (0 = nahoře, 1 = dole)
     max_words: int = 3
     max_chars: int = 20
+    title_box: bool = False  # úvodní nadpis v pruhu barvy kanálu (highlight) místo bílého textu
 
 
 class DiscoverConfig(BaseModel):
@@ -200,6 +201,14 @@ class ExplainerConfig(BaseModel):
     # O kolik dB je hudba tišší než hlas. Každá skladba i hlas se změří (LUFS), takže odstup je stejný
     # bez ohledu na to, jak hlasitě je skladba nahraná. Větší číslo = tišší hudba (běžně 16–24).
     music_gap_db: float = 18.0
+    # Vzhled: pomalý pohyb kamery na stock záběrech, barevné ladění kanálu, ukazatel průběhu u shortů
+    motion: bool = True
+    grade: Literal["none", "warm", "punchy"] = "none"
+    progress_bar: bool = True
+    # Zvukové efekty u shortů: podsložky whoosh/ (střih), pop/ (klíčové slovo), hit/ (začátek).
+    # Hlasitost se měří jako u hudby; sfx_gap_db = o kolik dB jsou efekty tišší než hlas.
+    sfx_dir: Path | None = Path("assets/sfx")
+    sfx_gap_db: float = 12.0
     cta: str = "Follow for more ideas like this."
     longform: LongformConfig = Field(default_factory=LongformConfig)
     wiki: WikiConfig = Field(default_factory=WikiConfig)

@@ -44,7 +44,7 @@ def loudness(path: Path) -> float | None:
 
 
 def _music_loudness(track: Path) -> float | None:
-    """Hlasitost skladby s cache v data/ (měří se jen jednou, klíč = jméno + velikost + čas změny)."""
+    """Hlasitost skladby/efektu s cache v data/ (měří se jednou, klíč = jméno + velikost + čas změny)."""
     from clipper.config import get_settings
 
     cache_file = get_settings().data_dir / "music_loudness.json"
@@ -72,34 +72,101 @@ def music_gain_db(music: Path, voice: Path, gap_db: float) -> float:
     return gain
 
 
-def _audio(vi: int, voice: Path, music: Path | None, gap_db: float) -> tuple[list[str], str]:
-    """Vstupy a filtr pro zvuk: hlas (vstup č. vi) + hudba o gap_db pod ním, výstup [a]."""
+def _audio(vi: int, voice: Path, music: Path | None, gap_db: float,
+           sfx_track: Path | None = None) -> tuple[list[str], str]:
+    """Vstupy a filtr pro zvuk: hlas (vstup č. vi) + hudba o gap_db pod ním (+ stopa efektů), výstup [a]."""
     inputs = ["-i", str(voice.resolve())]
-    if not music:
+    chains, labels = [f"[{vi}:a]aresample=48000[vo]"], ["[vo]"]
+    nxt = vi + 1
+    if music:
+        inputs += ["-stream_loop", "-1", "-i", str(music.resolve())]
+        gain = music_gain_db(music, voice, gap_db)
+        chains.append(f"[{nxt}:a]aresample=48000,volume={gain:.2f}dB[mu]")
+        labels.append("[mu]")
+        nxt += 1
+    if sfx_track:
+        inputs += ["-i", str(sfx_track.resolve())]
+        chains.append(f"[{nxt}:a]aresample=48000[fx]")
+        labels.append("[fx]")
+    if len(labels) == 1:
         return inputs, f"[{vi}:a]aresample=48000,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
-    inputs += ["-stream_loop", "-1", "-i", str(music.resolve())]
-    gain = music_gain_db(music, voice, gap_db)
-    # amix ztlumí oba vstupy stejně → poměr hlas/hudba zůstane, celkovou úroveň srovná loudnorm
-    return inputs, (f"[{vi}:a]aresample=48000[vo];[{vi + 1}:a]aresample=48000,volume={gain:.2f}dB[mu];"
-                    f"[vo][mu]amix=inputs=2:duration=first:dropout_transition=0,"
-                    f"loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+    # amix ztlumí všechny vstupy stejně → poměry zůstanou, celkovou úroveň srovná loudnorm
+    return inputs, (";".join(chains) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=first:"
+                    f"dropout_transition=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]")
 
 
-def remix_audio(video: Path, voice: Path, music: Path | None, music_gap_db: float) -> Path:
-    """Znovu smíchá zvuk hotového videa z uloženého hlasu a hudby; obraz se jen zkopíruje."""
+def sfx_track(events: list[tuple[float, Path]], voice: Path, gap_db: float, total: float, out: Path) -> Path | None:
+    """Stopa zvukových efektů: každý efekt v daném čase, gap_db pod hlasem (hlasitost se měří)."""
+    events = [(t, p) for t, p in events if 0 <= t < total]
+    if not events:
+        return None
+    vi = loudness(voice)
+    inputs, chains = [], []
+    for i, (t, path) in enumerate(events):
+        li = _music_loudness(path)
+        gain = max(-40.0, min(6.0, (vi - gap_db) - li)) if vi is not None and li is not None else -18.0
+        ms = int(t * 1000)
+        inputs += ["-i", str(path.resolve())]
+        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain:.2f}dB,"
+                      f"adelay={ms}|{ms}[s{i}]")
+    n = len(events)
+    mix = "".join(f"[s{i}]" for i in range(n))
+    graph = ";".join(chains) + (f";{mix}amix=inputs={n}:duration=longest:dropout_transition=0,volume={n},"
+                                f"apad[out]" if n > 1 else f";{mix}apad[out]")
+    _run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", "[out]",
+          "-t", f"{total:.3f}", "-ar", "48000", str(out)])
+    return out
+
+
+def pick_sfx(sfx_dir: Path | None, kind: str, rng: random.Random) -> Path | None:
+    d = sfx_dir / kind if sfx_dir else None
+    if not d or not d.is_dir():
+        return None
+    files = sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO_EXTS)
+    return rng.choice(files) if files else None
+
+
+# Barevné ladění kanálu (celé video stejně → náhodné stock záběry působí jako jeden celek)
+GRADES = {
+    "none": "",
+    "warm": "eq=contrast=1.05:saturation=0.82,colorbalance=rs=0.05:bs=-0.06:rm=0.04:bm=-0.05,vignette=PI/5",
+    "punchy": "eq=contrast=1.08:saturation=1.15,vignette=PI/6",
+}
+OVERSCAN = 1.12  # pro pohyb kamery: záběr o 12 % větší, výřez po něm pomalu jede
+PANS = [(0, 0.5, 1, 0.5), (1, 0.5, 0, 0.5), (0.5, 1, 0.5, 0), (0.5, 0, 0.5, 1), (0, 1, 1, 0), (1, 0, 0, 1)]
+
+
+def remix_audio(video: Path, voice: Path, music: Path | None, music_gap_db: float,
+                sfx: list[tuple[float, Path]] | None = None, sfx_gap_db: float = 12.0) -> Path:
+    """Znovu smíchá zvuk hotového videa z uloženého hlasu, hudby a efektů; obraz se jen zkopíruje."""
     tmp = video.with_suffix(".remix.mp4")
-    inputs, audio = _audio(1, voice, music, music_gap_db)
+    fx = None
+    if sfx:
+        from clipper.download import probe
+        fx = sfx_track(sfx, voice, sfx_gap_db, probe(voice)["duration"], video.with_suffix(".sfx.wav"))
+    inputs, audio = _audio(1, voice, music, music_gap_db, fx)
     _run(["ffmpeg", "-y", "-v", "error", "-i", str(video.resolve()), *inputs, "-filter_complex", audio,
           "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
           "-shortest", "-movflags", "+faststart", str(tmp.resolve())])
     tmp.replace(video)
+    if fx:
+        fx.unlink(missing_ok=True)
     return video
 
 
-def _segment(shot: Shot, frames: int, width: int, height: int, out: Path) -> None:
+def _segment(shot: Shot, frames: int, width: int, height: int, out: Path, pan: int | None = None) -> None:
+    """pan: index pohybu z PANS (pomalý posun výřezu, „Ken Burns“), None = statický záběr."""
     dur = frames / FPS
-    vf = (f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
-          f"setsar=1,fps={FPS}")
+    if pan is None:
+        vf = (f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+              f"setsar=1,fps={FPS}")
+    else:
+        x0, y0, x1, y1 = PANS[pan % len(PANS)]
+        sw, sh = int(width * OVERSCAN) // 2 * 2, int(height * OVERSCAN) // 2 * 2
+        prog = f"min(n/{max(1, frames - 1)},1)"
+        vf = (f"fps={FPS},scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+              f"crop={width}:{height}:x='(iw-ow)*({x0}+({x1 - x0})*{prog})':"
+              f"y='(ih-oh)*({y0}+({y1 - y0})*{prog})',setsar=1")
     if shot.path is None:
         inp = ["-f", "lavfi", "-i", f"color=c=0x15171c:s={width}x{height}:r={FPS}"]
         vf = "setsar=1"
@@ -111,10 +178,15 @@ def _segment(shot: Shot, frames: int, width: int, height: int, out: Path) -> Non
 
 def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out: Path,
             width: int, height: int, music: Path | None, music_gap_db: float,
-            bottom: Shot | None = None) -> Path:
+            bottom: Shot | None = None, *, motion: bool = False, grade: str = "none",
+            progress_color: str | None = None, fonts_dir: Path | None = None,
+            sfx: list[tuple[float, Path]] | None = None, sfx_gap_db: float = 12.0) -> Path:
     """shots: [(záběr, start, end)] v sekundách hlasu, souvisle od 0 do konce hlasu.
 
     bottom: split-screen – záběry vyplní horní polovinu, `bottom` (souvislý gameplay) dolní.
+    motion: pomalý pohyb kamery na stock záběrech (gameplay se nehýbe, má vlastní pohyb).
+    progress_color: tenký ukazatel průběhu nahoře v této barvě (#RRGGBB), None = bez něj.
+    sfx: [(čas, soubor)] zvukové efekty.
     """
     work = out.parent / f".work_{out.stem}"
     work.mkdir(parents=True, exist_ok=True)
@@ -126,7 +198,8 @@ def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out:
             if frames <= 0:
                 continue
             seg = work / f"seg_{i:03d}.mp4"
-            _segment(shot, frames, width, top_h, seg)
+            pan = i if motion and shot.path is not None and shot.credit else None  # credit = stock záběr
+            _segment(shot, frames, width, top_h, seg, pan)
             segs.append(seg)
         if bottom:
             _segment(bottom, round(shots[-1][2] * FPS), width, height - top_h, work / "bottom.mp4")
@@ -136,14 +209,28 @@ def compose(shots: list[tuple[Shot, float, float]], voice: Path, ass: Path, out:
 
         shutil.copy(ass, work / "subs.ass")
         total = shots[-1][2]
+        ass_opt = "subs.ass"
+        if fonts_dir and Path(fonts_dir).is_dir():  # fonty kanálu (libass je jinak nenajde)
+            shutil.copytree(fonts_dir, work / "fonts", dirs_exist_ok=True)
+            ass_opt += ":fontsdir=fonts"
         inputs = ["-i", "video.mp4"]
         if bottom:
             inputs += ["-i", "bottom.mp4"]
-            video = "[0:v][1:v]vstack=inputs=2[stk];[stk]ass=subs.ass[v]"
+            chain = ["[0:v][1:v]vstack=inputs=2"]
         else:
-            video = "[0:v]ass=subs.ass[v]"
+            chain = ["[0:v]null"]
+        if GRADES.get(grade):
+            chain.append(GRADES[grade])
+        video = ",".join(chain) + "[base]"
+        if progress_color:
+            c = progress_color.lstrip("#")
+            video += (f";color=c=0x{c}:s={width}x10:r={FPS}:d={total:.3f}[bar];"
+                      f"[base][bar]overlay=x='-w+w*t/{total:.3f}':y=0:shortest=1[pb];[pb]ass={ass_opt}[v]")
+        else:
+            video += f";[base]ass={ass_opt}[v]"
         vi = 2 if bottom else 1  # index vstupu s hlasem
-        audio_in, audio = _audio(vi, voice, music, music_gap_db)
+        fx = sfx_track(sfx, voice, sfx_gap_db, total, work / "sfx.wav") if sfx else None
+        audio_in, audio = _audio(vi, voice, music, music_gap_db, fx)
         inputs += audio_in
         _run(["ffmpeg", "-y", "-v", "error", *inputs,
               "-filter_complex", f"{video};{audio}",

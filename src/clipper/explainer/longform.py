@@ -121,7 +121,7 @@ def render_long(cfg: ClientConfig, vid: str, script: LongScript, sources_block: 
 
     out = video_dir(vid) / "longform.mp4"
     res = produce([ln.text for ln in lines], [ln.broll for ln in lines], cfg, out,
-                  landscape=True, seed=abs(hash(vid)) % 1000)
+                  landscape=True, seed=abs(hash(vid)) % 1000, emphasis=[ln.emphasis for ln in lines])
 
     chapters = "\n".join(f"{_fmt(res.line_times[i][0])} {title}" for title, i in chapter_starts)
     credits = f"Stock footage: {', '.join(res.credits[:8])}" if res.credits else ""

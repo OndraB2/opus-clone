@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import logging
+import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from clipper.config import ClientConfig, SubtitleStyle
 from clipper.download import probe
 from clipper.explainer.broll import BrollPicker, Shot
-from clipper.explainer.compose import compose, pick_music
+from clipper.explainer.compose import compose, pick_music, pick_sfx
 from clipper.explainer.timing import align_lines, narration_words
 from clipper.explainer.tts import synthesize, voices_for
-from clipper.subtitles import title_event, write_ass
+from clipper.subtitles import norm_token, title_event, write_ass
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,59 @@ class Produced:
     gameplay_segment: dict | None = None  # {"file", "start"} – pro přerenderování stejným úsekem
     clean_frame: dict | None = None  # {"path", "at"} – záběr bez titulků (cover pro Instagram)
     music: str | None = None  # použitá skladba (pro pozdější přemíchání zvuku)
+    sfx: list = field(default_factory=list)  # [[čas, soubor]] zvukové efekty (pro přemíchání)
+
+
+STOPWORDS = {"the", "and", "for", "that", "this", "with", "you", "your", "are", "was", "but", "not", "they",
+             "have", "from", "his", "her", "its", "our", "their", "what", "when", "who", "how", "why"}
+
+
+def keyword_tokens(lines: list[str], emphasis: list[list[str]] | None) -> set[str]:
+    """Slova k barevnému zvýraznění: od Claude (emphasis), jinak čísla ve větě."""
+    out: set[str] = set()
+    for i, text in enumerate(lines):
+        marked = (emphasis[i] if emphasis and i < len(emphasis) else None) or [
+            w for w in text.split() if any(ch.isdigit() for ch in w)]
+        for phrase in marked:
+            out |= {t for t in (norm_token(w) for w in phrase.split())
+                    if t and t not in STOPWORDS and (len(t) > 2 or t.isdigit())}
+    return out
+
+
+def _cut_times(shots: list[tuple[Shot, float, float]]) -> list[float]:
+    """Časy skutečných střihů (navazující kus stejného gameplaye střih není)."""
+    cuts = []
+    for (a, _, a_end), (b, b_start, _) in zip(shots, shots[1:]):
+        continuous = (a.path is not None and a.path == b.path and abs(a.offset + a.duration - b.offset) < 0.1)
+        if not continuous:
+            cuts.append(b_start)
+    return cuts
+
+
+def plan_sfx(ex, shots, words, keywords: set[str], seed: int, title: bool) -> list[tuple[float, Path]]:
+    """Úder na začátku, „whoosh“ na střizích (max. jednou za 2 s), „pop“ na klíčových slovech."""
+    rng = random.Random(seed)
+    events: list[tuple[float, Path]] = []
+    hit = pick_sfx(ex.sfx_dir, "hit", rng) if title else None
+    if hit:
+        events.append((0.0, hit))
+    last = 0.0
+    whooshes = []
+    for t in _cut_times(shots):
+        if t - last >= 2.0 and t > 1.0:
+            f = pick_sfx(ex.sfx_dir, "whoosh", rng)
+            if f:
+                events.append((max(0.0, t - 0.15), f))  # vrchol zvuku těsně před střihem
+                whooshes.append(t)
+            last = t
+    last_pop = -9.0
+    for w in words:
+        if norm_token(w.w) in keywords and w.s - last_pop >= 1.5 and all(abs(w.s - t) > 0.4 for t in whooshes):
+            f = pick_sfx(ex.sfx_dir, "pop", rng)
+            if f:
+                events.append((w.s, f))
+            last_pop = w.s
+    return sorted(events, key=lambda e: e[0])
 
 
 def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[float, float]],
@@ -64,10 +118,12 @@ def _speed_up(voice: Path, total: float, max_seconds: float) -> float:
 
 def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Path, *,
             landscape: bool = False, title: str | None = None, seed: int = 0,
-            gameplay_hint: dict | None = None, background: str | None = None) -> Produced:
+            gameplay_hint: dict | None = None, background: str | None = None,
+            emphasis: list[list[str]] | None = None) -> Produced:
     """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka).
 
     background: přepíše explainer.background (varianta experimentu).
+    emphasis: klíčová slova každé věty k barevnému zvýraznění (jinak se zvýrazní čísla).
     """
     ex = cfg.explainer
     if background:
@@ -107,12 +163,18 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
         style = SubtitleStyle(**{**style.model_dump(), "size": 62, "position_y": 0.86,
                                  "max_words": 6, "max_chars": 42, "uppercase": False})
     extra = [title_event(title, 0.0, min(2.8, times[0][1] + 0.5), style, width, height)] if title else []
+    keywords = keyword_tokens(lines, emphasis)
     ass = write_ass(out.with_suffix(".ass"), words, 0.0, total, style,
-                    width=width, height=height, extra_events=extra)
+                    width=width, height=height, extra_events=extra, keywords=keywords)
     music = pick_music(ex.music_dir, seed)
-    compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom)
+    # efekty jen u shortů – v 9minutovém videu by „whoosh“ každé 4 s obtěžoval
+    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title))
+    compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom,
+            motion=ex.motion, grade=ex.grade, fonts_dir=style.fonts_dir, sfx=sfx, sfx_gap_db=ex.sfx_gap_db,
+            progress_color=(style.highlight if ex.progress_bar and not landscape else None))
     return Produced(out, total, voice_name, picker.credits, times, picker.gameplay_credits,
-                    picker.gameplay_segment, _clean_frame(shots), str(music) if music else None)
+                    picker.gameplay_segment, _clean_frame(shots), str(music) if music else None,
+                    [[round(t, 3), str(p)] for t, p in sfx])
 
 
 def _clean_frame(shots: list[tuple[Shot, float, float]]) -> dict | None:

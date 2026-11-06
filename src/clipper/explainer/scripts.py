@@ -19,6 +19,9 @@ class Line(BaseModel):
     text: str = Field(description="One spoken sentence of the narration")
     broll: list[str] = Field(description="2-3 concrete visual stock-footage search terms in English, "
                                          "e.g. 'warehouse robots', 'city traffic night'")
+    emphasis: list[str] = Field(default_factory=list, description=(
+        "0-2 words copied exactly from this sentence to highlight on screen: the number, name or key "
+        "concept carrying its meaning. Never filler words."))
 
 
 class Script(BaseModel):
@@ -71,6 +74,8 @@ no "In this video".
 - End with a satisfying conclusion or lesson (a call-to-action is added separately - do not write one).
 - For every sentence give 2-3 concrete, filmable stock-footage search terms (objects, places, \
 actions - not abstract words like "success").
+- For every sentence mark 0-2 emphasis words (copied exactly from the sentence): the number, name or \
+key concept that carries its meaning - they are highlighted on screen. Never filler words.
 - Each script must stand alone and cover a different idea."""
 
 SYSTEM = PODCAST_INTRO + SCRIPT_CRAFT  # zpětná kompatibilita

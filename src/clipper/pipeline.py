@@ -261,12 +261,13 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         lines = [ln["text"] for ln in p["lines"]] + [cfg.explainer.cta]
         broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]]
         res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0,
-                      gameplay_hint=p.get("gameplay"), background=(p.get("exp") or {}).get("background"))
+                      gameplay_hint=p.get("gameplay"), background=(p.get("exp") or {}).get("background"),
+                      emphasis=[ln.get("emphasis") or [] for ln in p["lines"]] + [[]])
         c.file_path = str(res.file)
         c.end = c.start + res.duration
         c.description = explainer_description(p.get("description", ""), [(source_label(v), public_source_url(v))], res.credits,
                                               res.gameplay_credits)
-        extra = {"voice": res.voice, "gameplay": res.gameplay_segment, "music": res.music}
+        extra = {"voice": res.voice, "gameplay": res.gameplay_segment, "music": res.music, "sfx": res.sfx}
         if "instagram" in cfg.publish.platforms:
             try:  # cover pro mřížku profilu na Instagramu (zdarma, bez Claude)
                 from clipper.explainer.thumbnail import make_cover

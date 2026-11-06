@@ -38,6 +38,7 @@ Bez `ANTHROPIC_API_KEY` se použije jednoduchý heuristický výběr (okna kolem
 | `clipper status` | přehled videí, klipů a plánu publikace |
 | `clipper approve <id>` / `reject <id>` | ruční schválení / zahození klipu |
 | `clipper retry <video_id> --from-step select` | nový výběr klipů (nebo `transcribe` / `render`) |
+| `clipper remix-audio [id…]` | znovu smíchá hudbu a hlas podle `music_gap_db` (bez ID = klipy ke schválení) |
 | `clipper import-stats <zip\|csv>` / `clipper experiments` | statistiky ze Studia → vyhodnocení experimentů u shortů |
 | `--dry-run` (před příkazem) | nic se nepublikuje, upload se jen zaloguje |
 
@@ -150,6 +151,31 @@ Používej jen vlastní nahrávky nebo licencovaný gameplay. Zvuk z gameplaye s
   uv run clipper wiki -c mychannel --topic "Theranos"   # konkrétní článek
   ```
 - **Úklid** maže i soubory videí publikovaných před víc než 30 dny (`PUBLISHED_KEEP_DAYS`). Na YouTube už jsou a záznam v databázi zůstává.
+
+**Hudba na pozadí:**
+- Skladby dej do složky kanálu (`music_dir`, např. `assets/music/stoic/`) **lokálně** a nasaď. Deploy synchronizuje s `--delete`, takže soubory nahrané jen na server by smazal. Formáty: mp3, m4a, wav, ogg, flac, aac.
+- Každé video dostane jednu náhodnou skladbu, u dlouhých videí hraje ve smyčce. Použitá skladba se ukládá ke klipu.
+- **Hlasitost** nastavuje `music_gap_db`: o kolik dB je hudba tišší než hlas (Distilled 18, Marble Mind 20; větší číslo = tišší hudba, běžně 16–24). Skladby jsou nahrané různě hlasitě, u současných se liší až o 17 dB. Proto se každá skladba i každý hlas změří (LUFS) a hudba se pokaždé posadí na stejný odstup. Naměřené hodnoty skladeb se ukládají do `data/music_loudness.json`.
+- **Přemíchání zvuku hotových klipů** po změně `music_gap_db`:
+  ```bash
+  docker compose exec clipper clipper remix-audio            # všechny klipy ke schválení
+  docker compose exec clipper clipper remix-audio 412 413    # konkrétní klipy
+  ```
+  Obraz i hlas zůstanou stejné a nic se neplatí, znovu se smíchá jen hlas s hudbou. Už vydané klipy se přeskočí. Náhled v Telegramu zůstane původní, nový zvuk uslyšíš v panelu. Dlouhá videa vyrobená před uložením skladby dostanou při přemíchání jinou skladbu.
+- Duplicitní soubor stejné skladby se losuje dvakrát častěji.
+
+**Vzhled videí** (`explainer` a `subtitles` v configu kanálu):
+- **Titulky:** font kanálu (Distilled Montserrat Black, Marble Mind Cinzel Black). Statické řezy jsou v `assets/brand/fonts/subtitles/`, protože libass neumí vybrat řez z variabilního fontu. Barvou kanálu se zvýrazní jen klíčová slova, která u každé věty označí Claude (`emphasis`; u starších scénářů čísla). Právě vyslovené slovo krátce „poskočí“.
+- **Úvodní nadpis** v pruhu barvy kanálu (`subtitles.title_box: true`).
+- **Pohyb kamery** (`motion: true`): stock záběry se pomalu posouvají, gameplay se nehýbe.
+- **Barevné ladění** (`grade`): `punchy` (kontrast a sytost, Distilled), `warm` (teplé, mírně odbarvené, Marble Mind), `none`.
+- **Ukazatel průběhu** (`progress_bar: true`): tenký pruh v barvě kanálu nahoře, jen u shortů.
+- **Zvukové efekty** (jen shorty), soubory do podsložek `assets/sfx/`:
+  - `hit/`: úder na začátku spolu s nadpisem;
+  - `whoosh/`: na střizích, nejvýš jednou za 2 s;
+  - `pop/`: na klíčových slovech, nejvýš jednou za 1,5 s.
+
+  Z každé složky se losuje. Hlasitost se měří jako u hudby; `sfx_gap_db` (výchozí 12) říká, o kolik dB jsou efekty tišší než hlas. Prázdná složka znamená žádné efekty. Zdroj zdarma bez nutnosti uvádět autora: Pixabay Sound Effects. Stejně jako hudbu je přidávej lokálně a nasaď.
 
 **Pravidla, aby šel kanál monetizovat:**
 - Scénář je vlastními slovy. Automatická kontrola zahodí scénář s 10 a více slovy doslova z přepisu.

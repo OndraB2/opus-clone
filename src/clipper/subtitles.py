@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from collections.abc import Callable
 from functools import lru_cache
@@ -16,6 +17,7 @@ log = logging.getLogger(__name__)
 W, H = 1080, 1920
 BREAK_PUNCT = (".", ",", "?", "!", "…", ":", ";")
 HIGHLIGHT_SCALE = 1.12  # zvýrazněné slovo je o 12 % větší
+TITLE_PAD = 22  # okraj barevného pruhu kolem úvodního nadpisu (px)
 SIDE_MARGIN = 70  # px volného místa po stranách
 
 
@@ -77,6 +79,11 @@ def _ts(t: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
+def norm_token(word: str) -> str:
+    """Slovo bez interpunkce a symbolů, malými písmeny („$20,“ → „20“) – pro párování klíčových slov."""
+    return re.sub(r"[^0-9a-z\u00c0-\u024f]", "", word.lower())
+
+
 def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
 
@@ -119,15 +126,28 @@ def title_event(text: str, start: float, end: float, style: SubtitleStyle,
     """Velký titulek (hook) nahoře na obrazovce, se zvýrazněným podkladem."""
     size = int(style.size * 0.85)
     avail = (width if width < height else width * 0.7) - 2 * SIDE_MARGIN
+    text = text.upper() if style.uppercase else text
+    if style.title_box:  # pruh v barvě kanálu (styl Title, BorderStyle 3), krátce „naskočí“
+        pad = TITLE_PAD
+        wrapped = _wrap(text, lambda t: text_width(t, style, size) + 2 * pad <= avail)
+        return (f"Dialogue: 1,{_ts(start)},{_ts(end)},Title,,0,0,0,,"
+                f"{{\\an8\\pos({width // 2},{int(height * 0.09)})\\fs{size}"
+                f"\\fscx86\\fscy86\\t(0,160,\\fscx104\\fscy104)\\t(160,260,\\fscx100\\fscy100)"
+                f"\\fad(80,250)}}{wrapped}")
     box = _ass_color("#000000", 0x40)
     return (f"Dialogue: 1,{_ts(start)},{_ts(end)},Default,,0,0,0,,"
             f"{{\\an8\\pos({width // 2},{int(height * 0.09)})\\fs{size}\\bord{style.outline + 4}"
-            f"\\3c{box}\\fad(150,250)}}{_wrap(text.upper() if style.uppercase else text, lambda t: text_width(t, style, size) <= avail)}")
+            f"\\3c{box}\\fad(150,250)}}{_wrap(text, lambda t: text_width(t, style, size) <= avail)}")
 
 
 def build_ass(words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle,
-              width: int = W, height: int = H, extra_events: list[str] | None = None) -> str:
-    """Vytvoří obsah .ass souboru; časy jsou relativní k začátku klipu."""
+              width: int = W, height: int = H, extra_events: list[str] | None = None,
+              keywords: set[str] | None = None) -> str:
+    """Vytvoří obsah .ass souboru; časy jsou relativní k začátku klipu.
+
+    keywords: None = barvou se zvýrazní právě vyslovené slovo (klasické karaoke).
+    Množina (norm_token) = barvu mají jen klíčová slova, vyslovené slovo krátce „poskočí“.
+    """
     W, H = width, height  # noqa: N806 – lokální přepsání rozměrů plátna
     rel = [Word(w=w.w.upper() if style.uppercase else w.w,
                 s=max(0.0, w.s - clip_start), e=min(clip_end, w.e) - clip_start)
@@ -143,6 +163,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{style.font},{style.size},{_ass_color(style.color)},{_ass_color(style.highlight)},{_ass_color(style.outline_color)},{_ass_color("#000000", 0x60)},{-1 if style.bold else 0},0,0,0,100,100,0,0,1,{style.outline},{style.shadow},5,60,60,0,1
+Style: Title,{style.font},{style.size},{_ass_color("#111111")},{_ass_color("#111111")},{_ass_color(style.highlight)},{_ass_color("#000000", 0x80)},{-1 if style.bold else 0},0,0,0,100,100,0,0,3,{TITLE_PAD},0,8,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -169,7 +190,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             parts = []
             for j, x in enumerate(line):
                 t = _escape(x.w)
-                parts.append(f"{{\\c{hl}\\fscx{hl_scale}\\fscy{hl_scale}}}{t}{{\\r{base}}}" if j == wi else t)
+                if keywords is None:
+                    parts.append(f"{{\\c{hl}\\fscx{hl_scale}\\fscy{hl_scale}}}{t}{{\\r{base}}}" if j == wi else t)
+                    continue
+                color = f"\\c{hl}" if norm_token(x.w) in keywords else ""
+                if j == wi:  # vyslovené slovo: rychle zvětšit a usadit („pop“)
+                    big = f"{k * (HIGHLIGHT_SCALE + 0.08) * 100:.0f}"
+                    parts.append(f"{{{color}\\fscx{base_pct(k)}\\fscy{base_pct(k)}\\t(0,70,\\fscx{big}\\fscy{big})"
+                                 f"\\t(70,160,\\fscx{hl_scale}\\fscy{hl_scale})}}{t}{{\\r{base}}}")
+                else:
+                    parts.append(f"{{{color}}}{t}{{\\r{base}}}" if color else t)
             pop = f"\\t(0,80,\\fscx{k * 104:.0f}\\fscy{k * 104:.0f})" if wi == 0 else ""
             timed.append((start, end, f"{{\\an5\\pos({W // 2},{y}){base}{pop}}}{' '.join(parts)}"))
     # Pojistka: titulek musí zmizet nejpozději ve chvíli, kdy začíná další (žádné překryvy).
@@ -181,6 +211,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if end - start >= 0.01:
             events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Default,,0,0,0,,{text}")
     return header + "\n".join(events + (extra_events or [])) + "\n"
+
+
+def base_pct(k: float) -> str:
+    return f"{k * 100:.0f}"
 
 
 def write_ass(path: Path, words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle,

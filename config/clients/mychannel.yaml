@@ -31,6 +31,10 @@ explainer:
   gameplay_dir: assets/gameplay
   gameplay_ratio: 0.3
   music_dir: assets/music/distilled   # hudba jen pro tento kanál (lo-fi / corporate, instrumentální)
+  grade: punchy             # barevné ladění: kontrast + sytost (none | warm | punchy)
+  motion: true              # pomalý pohyb kamery na stock záběrech
+  progress_bar: true        # tenký žlutý ukazatel průběhu nahoře (jen shorty)
+  sfx_dir: assets/sfx       # zvukové efekty: whoosh/ pop/ hit/ (bez souborů se nic nepřidá)
   music_gap_db: 18         # hudba o 18 dB tišší než hlas (víc = tišší); hlasitost skladeb se vyrovná sama
   cta: "Follow Distilled Ideas for one big idea every day."
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
@@ -47,8 +51,11 @@ explainer:
     topics: []              # vlastní fronta, např. ["Nintendo", "Theranos"]; prázdné = navrhne Claude
 
 subtitles:
-  font: "DejaVu Sans"
-  size: 84
+  font: "Montserrat Black"  # statický řez z assets/brand/fonts/subtitles (libass neumí variabilní font)
+  fonts_dir: assets/brand/fonts/subtitles
+  bold: false               # řez je už Black; bold by ho uměle ztučnil
+  title_box: true           # úvodní nadpis v žlutém pruhu
+  size: 86
   highlight: "#FFD400"
   uppercase: true
   position_y: 0.62
