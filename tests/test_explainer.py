@@ -312,8 +312,12 @@ def test_keywords_colored_and_active_word_pops():
     events = [ln for ln in ass.splitlines() if ln.startswith("Dialogue: 0")]
     hl = "\\c&H0000D4FF"
     with20 = [e for e in events if "$20" in e]
-    assert len(with20) == 3 and all(f"{{{hl}}}$20" in e or f"{hl}\\fscx" in e for e in with20)  # barva pořád
-    assert "\\t(0,70,\\fscx120\\fscy120)\\t(70,160,\\fscx112\\fscy112)}IT" in events[0]  # „IT“ poskočí
+    assert len(with20) == 3 and all(f"{{{hl}" in e.split("$20")[0][-40:] for e in with20)  # barva pořád
+    assert "\\fscx104" not in "".join(events) and "\\fscx112" not in "".join(events)  # řádek neposkakuje
+    assert "\\fscx96\\fscy96\\t(0,90,\\fscx100\\fscy100)" in events[0]  # jen naskočí a zůstane
+    assert events[0].split("}", 1)[1].startswith("IT")  # vyslovené slovo plné
+    assert "\\1a&H80&" in events[0].split("MADE")[0] + "MADE"  # „MADE“ ještě nezaznělo → průhledné
+    assert "\\1a" not in events[2]  # u posledního slova je už všechno plné
     assert hl not in events[0].split("MADE")[0]  # obyčejné slovo barvu nedostane
     title = title_event("Hello world", 0, 2, SubtitleStyle(title_box=True))
     assert ",Title," in title and "Style: Title" in ass

@@ -18,6 +18,7 @@ W, H = 1080, 1920
 BREAK_PUNCT = (".", ",", "?", "!", "…", ":", ";")
 HIGHLIGHT_SCALE = 1.12  # zvýrazněné slovo je o 12 % větší
 TITLE_PAD = 22  # okraj barevného pruhu kolem úvodního nadpisu (px)
+UPCOMING_ALPHA = 0x80  # průhlednost slov, která ještě nezazněla (0 = plná, FF = neviditelná)
 SIDE_MARGIN = 70  # px volného místa po stranách
 
 
@@ -146,7 +147,8 @@ def build_ass(words: list[Word], clip_start: float, clip_end: float, style: Subt
     """Vytvoří obsah .ass souboru; časy jsou relativní k začátku klipu.
 
     keywords: None = barvou se zvýrazní právě vyslovené slovo (klasické karaoke).
-    Množina (norm_token) = barvu mají jen klíčová slova, vyslovené slovo krátce „poskočí“.
+    Množina (norm_token) = barvu mají jen klíčová slova; slova, která ještě nezazněla, jsou
+    poloprůhledná (šířka řádku se nemění, takže text neposkakuje).
     """
     W, H = width, height  # noqa: N806 – lokální přepsání rozměrů plátna
     rel = [Word(w=w.w.upper() if style.uppercase else w.w,
@@ -193,14 +195,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if keywords is None:
                     parts.append(f"{{\\c{hl}\\fscx{hl_scale}\\fscy{hl_scale}}}{t}{{\\r{base}}}" if j == wi else t)
                     continue
+                # Šířka řádku se nesmí měnit (jinak řádek zarovnaný na střed při každém slově poskočí):
+                # slova, která ještě nezazněla, jsou poloprůhledná, vyslovené se „rozsvítí“.
                 color = f"\\c{hl}" if norm_token(x.w) in keywords else ""
-                if j == wi:  # vyslovené slovo: rychle zvětšit a usadit („pop“)
-                    big = f"{k * (HIGHLIGHT_SCALE + 0.08) * 100:.0f}"
-                    parts.append(f"{{{color}\\fscx{base_pct(k)}\\fscy{base_pct(k)}\\t(0,70,\\fscx{big}\\fscy{big})"
-                                 f"\\t(70,160,\\fscx{hl_scale}\\fscy{hl_scale})}}{t}{{\\r{base}}}")
-                else:
-                    parts.append(f"{{{color}}}{t}{{\\r{base}}}" if color else t)
-            pop = f"\\t(0,80,\\fscx{k * 104:.0f}\\fscy{k * 104:.0f})" if wi == 0 else ""
+                dim = f"\\1a&H{UPCOMING_ALPHA:02X}&\\3a&H{UPCOMING_ALPHA:02X}&\\4a&HFF&" if j > wi else ""
+                tags = color + dim
+                parts.append(f"{{{tags}}}{t}{{\\r{base}}}" if tags else t)
+            # nový řádek krátce naskočí z 96 % na plnou velikost a na ní zůstane (žádný skok u dalšího slova)
+            full = f"\\fscx{k * 100:.0f}\\fscy{k * 100:.0f}"
+            pop = f"\\fscx{k * 96:.0f}\\fscy{k * 96:.0f}\\t(0,90,{full})" if wi == 0 else ""
             timed.append((start, end, f"{{\\an5\\pos({W // 2},{y}){base}{pop}}}{' '.join(parts)}"))
     # Pojistka: titulek musí zmizet nejpozději ve chvíli, kdy začíná další (žádné překryvy).
     timed.sort(key=lambda x: x[0])
@@ -211,10 +214,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if end - start >= 0.01:
             events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Default,,0,0,0,,{text}")
     return header + "\n".join(events + (extra_events or [])) + "\n"
-
-
-def base_pct(k: float) -> str:
-    return f"{k * 100:.0f}"
 
 
 def write_ass(path: Path, words: list[Word], clip_start: float, clip_end: float, style: SubtitleStyle,
