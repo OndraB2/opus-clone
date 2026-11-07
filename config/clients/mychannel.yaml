@@ -40,6 +40,7 @@ explainer:
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
     hook: [question, number, contrarian]   # první věta: otázka / šokující číslo / provokativní tvrzení
     background: [mix, gameplay, stock]     # mix = dosavadní střídání (kontrola) / jen gameplay / jen záběry k tématu
+    # ending: [cta, loop]                  # až doběhne background: ~45 s s výzvou (kontrola) / ~25 s smyčka bez výzvy
   longform:
     enabled: true
     weekday: 6              # neděle

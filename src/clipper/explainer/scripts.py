@@ -11,10 +11,14 @@ from pydantic import BaseModel, Field
 
 from clipper import claude
 from clipper.config import ClientConfig
-from clipper.experiments import hook_instructions, rotation
+from clipper.experiments import ending_instructions, hook_instructions, rotation
 from clipper.transcribe import Transcript
 
 log = logging.getLogger(__name__)
+
+# Rozsah slov scénáře podle konce (experiment ending). Delší scénář by se při renderu zrychloval
+# (hlas až o 20 %), aby se vešel do limitu shortu – prompt říká max 135, smyčka 55–80.
+WORDS = {"loop": (45, 95), "": (60, 140), "cta": (60, 140)}
 
 
 class GraphicItem(BaseModel):
@@ -58,13 +62,15 @@ class Line(BaseModel):
 
 class Script(BaseModel):
     angle: str = Field(description="The core idea in one short sentence (used for deduplication)")
-    title: str = Field(description="Curiosity-driven video title, max 70 characters, no clickbait lies")
+    title: str = Field(description="Curiosity-driven video title, max 70 characters, naming the concrete "
+                                   "subject (person, company, number, thing); no clickbait lies, no vague teasers")
     lines: list[Line] = Field(description="Narration sentences in order; the first sentence is the hook")
     description: str = Field(description="Post description, 1-3 sentences")
     hashtags: list[str] = Field(description="3-6 hashtags including #")
     source_ts: float = Field(description="Second in the episode where the idea is discussed")
     score: int = Field(description="Honest estimate of how compelling the short is, 1-100")
     hook_style: str = Field(default="", description="The hook style assigned to this script, if any")
+    ending: str = Field(default="", description="The ending format assigned to this script, if any")
 
 
 class ScriptPlan(BaseModel):
@@ -100,8 +106,13 @@ anxiety, social media) with one concrete, relatable example.
 SCRIPT_CRAFT = """
 Script craft:
 - 100-130 words total (~40-52 seconds spoken). Never exceed 135 words.
-- Sentence 1 is the hook: a bold, specific, curiosity-creating statement or question. No greetings, \
-no "In this video".
+- Sentence 1 is the hook: a bold, specific, curiosity-creating statement or question, max ~12 words, \
+understandable instantly with zero context (viewers decide to swipe within 1-2 seconds). No greetings, \
+no "In this video", no setup before it.
+- Title: it is also shown on screen during the first ~3 seconds, so it is part of the hook. Name the \
+concrete subject - a person, company, number or thing ("America Ran Its Lights on Old Soviet Nukes", \
+"Why a 50-Person SpaceX Was Destined to Beat Giants"). Never vague teaser formulas that hide the subject \
+("The Hidden Reason...", "...Isn't What You'd Guess", "The Truth About...", "The Secret...").
 - Short, punchy spoken sentences; one idea per sentence; build tension, then pay it off.
 - End with a satisfying conclusion or lesson (a call-to-action is added separately - do not write one).
 - For every sentence give 2-3 concrete, filmable stock-footage search terms (objects, places, \
@@ -137,6 +148,9 @@ def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
     hooks = rotation(ex.experiments.hook, count + 2)  # experiment: náhodně přidělené typy háčku
     if hooks:
         extra += hook_instructions(hooks)
+    endings = rotation(ex.experiments.ending, count + 2)  # experiment: smyčka vs. výzva k odběru
+    if endings:
+        extra += ending_instructions(endings)
     if kind == "book":
         label, body = "Book", "\n\n".join(sg.text for sg in t.segments)
         tag = "excerpt"
@@ -150,6 +164,8 @@ def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
     plan = claude.parse(system_prompt(kind), user, ScriptPlan, label="scénáře")
     for sc, hook in zip(plan.scripts, hooks):
         sc.hook_style = hook  # přidělení platí podle pořadí, ne podle toho, co Claude vyplnil
+    for sc, ending in zip(plan.scripts, endings):
+        sc.ending = ending
     return plan.scripts
 
 
@@ -190,8 +206,9 @@ def filter_scripts(scripts: list[Script], t: Transcript, cfg: ClientConfig) -> l
         if sc.score < cfg.explainer.min_score:
             log.info("Scénář „%s“ zahozen: skóre %d < %d", sc.title, sc.score, cfg.explainer.min_score)
             continue
-        if not 60 <= words <= 200:
-            log.info("Scénář „%s“ zahozen: %d slov", sc.title, words)
+        lo, hi = WORDS.get(sc.ending, WORDS[""])
+        if not lo <= words <= hi:
+            log.info("Scénář „%s“ zahozen: %d slov (povoleno %d–%d)", sc.title, words, lo, hi)
             continue
         keep.append(sc)
         if len(keep) >= cfg.explainer.shorts_per_episode:

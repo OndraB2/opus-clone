@@ -177,6 +177,9 @@ class ExperimentsConfig(BaseModel):
 
     hook: list[Literal["question", "number", "contrarian", "story"]] = Field(default_factory=list)
     background: list[Literal["stock", "gameplay", "mix"]] = Field(default_factory=list)
+    # cta = dosavadní ~45 s s mluvenou výzvou k odběru na konci; loop = ~25 s bez výzvy,
+    # poslední věta plynule navazuje na první (short se přehraje znovu, aniž by si toho divák všiml)
+    ending: list[Literal["cta", "loop"]] = Field(default_factory=list)
 
 
 class ExplainerConfig(BaseModel):

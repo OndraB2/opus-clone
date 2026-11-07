@@ -25,13 +25,39 @@ class Chapter(BaseModel):
 
 
 class LongScript(BaseModel):
-    title: str = Field(description="YouTube title, max 70 characters, curiosity-driven but honest")
+    title: str = Field(description="YouTube title, max 70 characters: concrete outcome + unexpected twist, "
+                                   "curiosity-driven but honest")
     description: str = Field(description="2-4 sentence video description (no chapter list)")
     hashtags: list[str] = Field(description="3-5 hashtags including #")
-    intro: list[Line] = Field(description="Hook + promise of the video, 3-6 sentences")
+    intro: list[Line] = Field(description="Hook that pays off the title + stakes + central question, "
+                                          "3-6 sentences, under ~90 words")
     chapters: list[Chapter]
-    outro: list[Line] = Field(description="Wrap-up with the key lesson and a subscribe call-to-action")
+    outro: list[Line] = Field(description="Calm, slower wrap-up with the key lesson, then a one-sentence "
+                                          "subscribe call-to-action")
 
+
+# Společná pravidla pro dlouhá videa (týdenní kompilace i wiki dokumenty): zabalení a udržení pozornosti
+LONG_CRAFT = """
+Title (the click):
+- Max 70 characters. Combine a specific, concrete outcome with an unexpected twist or contradiction \
+("I found the cheapest 911 GT3, but nobody wants it"). Curiosity gap, but honest: the video must \
+deliver it. Never a keyword list ("Business Startup Money Tips 2026") - that fails on the home feed.
+- The thumbnail gets 2-4 separate words, so the title carries the context and the "why".
+
+Intro (the first 5-8 seconds decide whether viewers stay):
+- Sentence 1 immediately pays off the title: open on the most dramatic moment, paradox or number - \
+no greetings, no "in this video", no channel talk, no background history first.
+- Within the first 3 sentences state the stakes (what was at risk / what the viewer gains) and the one \
+central question the video answers. The whole intro stays under ~90 words (~35 seconds).
+
+Structure (no natural exit point):
+- End every chapter except the last with one short teaser line that opens the next question or \
+tension, then pay it off in the next chapter. A chapter ending must never sound like the video's end.
+- Around two thirds through, add a setback, twist or complication that raises the stakes again.
+- Cut filler: no repeated points, no throat-clearing transitions ("Now, let's talk about...").
+
+Outro: once the central question is answered, slow down - 3-5 calm, short sentences that let the \
+payoff land - then a single-sentence subscribe call-to-action at the very end."""
 
 SYSTEM = """You are the head writer of a faceless YouTube channel. You turn a set of short-video \
 ideas into one cohesive long-form narrated video (8-10 minutes, 1100-1400 words total).
@@ -39,13 +65,13 @@ ideas into one cohesive long-form narrated video (8-10 minutes, 1100-1400 words 
 Rules:
 - Original wording only; the ideas came from podcasts, so explain them in your own words, \
 add context, concrete examples and practical takeaways. Never quote at length.
-- Intro: a strong hook in the first sentence and a clear promise of what the viewer will learn.
-- One chapter per idea, in the most compelling order, with smooth transitions between chapters.
+- Pick the single most intriguing idea (or the thread connecting them) as the video's central question.
+- One chapter per idea, in the most compelling order (strongest idea first after the intro).
 - Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
 - Add a `lower_third` (name + role/year) the first time a key person or company appears - at most 4.
 - Mark 0-2 emphasis words per sentence. Add an animated `graphic` (counter / compare / timeline) to at \
 most one sentence per chapter, only for real numbers or dates from the ideas - never invented.
-- Outro: tie the ideas together into one lesson and ask viewers to subscribe."""
+- Outro: tie the ideas together into one lesson.""" + LONG_CRAFT
 
 
 def _week_id(cfg: ClientConfig) -> str:

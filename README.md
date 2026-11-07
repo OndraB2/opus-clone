@@ -244,14 +244,19 @@ explainer:
   experiments:
     hook: [question, number, contrarian]   # první věta; k dispozici i story
     background: [gameplay, stock]          # přepíše background u shortů (dlouhá videa beze změny)
+    ending: [cta, loop]                    # konec a délka shortu
 ```
 
-**Hook (háček)** se přiděluje už při psaní scénářů: Claude dostane pro každý scénář předepsaný typ první věty. **Background (pozadí)** se přidělí při vzniku klipu a platí i při přerenderování. Experiment vypneš prázdným seznamem nebo smazáním řádku. Najednou testuj jen 1–2 věci.
+**Hook (háček)** se přiděluje už při psaní scénářů: Claude dostane pro každý scénář předepsaný typ první věty. **Ending (konec a délka)** se přiděluje taky při psaní scénářů:
+- `cta` je dosavadní short (100–130 slov, ~45 s) s mluvenou výzvou k odběru na konci;
+- `loop` je smyčka (55–80 slov, ~25 s). Poslední věta plynule navazuje na první, takže když se short přehraje znovu, divák si přechodu nevšimne. Mluvená výzva odpadá a jde jen do popisku. Hlas nemá ticho na konci a na začátku nezazní úder (`hit`), aby přechod nebyl slyšet.
+
+Vedoucí varianta se u `ending` určuje podle *průměrného procenta zhlédnutí*, protože konec nemění, kolik lidí short přeskočí. U smyčky může být přes 100 %. Ostatní experimenty se řídí podílem „zhlédnuto vs. přejeto“. **Background (pozadí)** se přidělí při vzniku klipu a platí i při přerenderování. Experiment vypneš prázdným seznamem nebo smazáním řádku. Najednou testuj jen 1–2 věci.
 
 **Vyhodnocení:**
 1. Jednou za 2–4 týdny exportuj data z YouTube Studia: Analytika → Rozšířený režim → přidej metriky *Průměrné procento zhlédnutí* a *Zhlédnuto vs. přejeto* → Exportovat → CSV.
 2. Nahraj ZIP nebo `Table data.csv` v panelu → **Experimenty** (nebo `clipper import-stats soubor.zip`).
-3. Panel (nebo `clipper experiments`) ukáže pro každou variantu medián zhlédnutí a podíl „zhlédnuto vs. přejeto“. Shorty mladší 2 dnů se nepočítají.
+3. Panel (nebo `clipper experiments`) ukáže pro každou variantu medián zhlédnutí, podíl „zhlédnuto vs. přejeto“ a průměrné procento zhlédnutí. Shorty mladší 2 dnů se nepočítají.
 
 Výsledek je spolehlivý až od zhruba 30 shortů s daty na variantu, do té doby panel píše „zatím vede“. Vítěze pak nastav jako výchozí (např. `background: stock` a smaž ho z `experiments`) a otestuj další věc.
 

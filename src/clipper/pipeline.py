@@ -212,6 +212,8 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
             exp = {"hook": sc.hook_style} if sc.hook_style else {}
             if backgrounds:
                 exp["background"] = backgrounds[i - 1]
+            if sc.ending:
+                exp["ending"] = sc.ending
             if exp:
                 payload["exp"] = exp  # varianty experimentů (vyhodnocení v panelu → Experimenty)
             s.add(Clip(video_id=v.id, idx=i, kind=ClipKind.SHORT, start=sc.source_ts, end=sc.source_ts,
@@ -258,15 +260,21 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
                             .order_by(Clip.idx)))
     for c in clips:
         p = c.payload
-        lines = [ln["text"] for ln in p["lines"]] + [cfg.explainer.cta]
-        broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]]
+        # smyčka: žádná mluvená výzva na konci (prozradila by konec), výzva jde jen do popisku
+        loop = (p.get("exp") or {}).get("ending") == "loop"
+        cta = [] if loop else [cfg.explainer.cta]
+        lines = [ln["text"] for ln in p["lines"]] + cta
+        broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]] * len(cta)
         res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0,
                       gameplay_hint=p.get("gameplay"), background=(p.get("exp") or {}).get("background"),
-                      emphasis=[ln.get("emphasis") or [] for ln in p["lines"]] + [[]],
-                      graphics=[ln.get("graphic") for ln in p["lines"]] + [None])
+                      emphasis=[ln.get("emphasis") or [] for ln in p["lines"]] + [[]] * len(cta),
+                      graphics=[ln.get("graphic") for ln in p["lines"]] + [None] * len(cta), loop=loop)
         c.file_path = str(res.file)
         c.end = c.start + res.duration
-        c.description = explainer_description(p.get("description", ""), [(source_label(v), public_source_url(v))], res.credits,
+        desc = p.get("description", "")
+        if loop and cfg.explainer.cta:
+            desc = f"{desc}\n\n{cfg.explainer.cta}".strip()
+        c.description = explainer_description(desc, [(source_label(v), public_source_url(v))], res.credits,
                                               res.gameplay_credits)
         extra = {"voice": res.voice, "gameplay": res.gameplay_segment, "music": res.music, "sfx": res.sfx}
         if "instagram" in cfg.publish.platforms:

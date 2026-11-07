@@ -120,3 +120,105 @@ def test_parse_export_real_czech_studio_header():
            "63.47,56.03,135,0.6183,1,7,0\n")
     assert experiments.parse_export(csv.encode(), "Table data.csv") == [
         {"youtube_id": "duqySkMGMos", "views": 135, "avg_pct": 63.47, "stayed_pct": 56.03}]
+
+
+def test_write_scripts_assigns_endings_and_filter_allows_short_loops(monkeypatch):
+    from clipper import claude
+    from clipper.config import ClientConfig, ExperimentsConfig, ExplainerConfig
+    from clipper.explainer.scripts import Line, Script, ScriptPlan, filter_scripts, write_scripts
+    from clipper.transcribe import Segment, Transcript
+
+    seen = {}
+    text = " ".join(f"w{i}" for i in range(50))  # 50 slov: smyčka projde, standardní short ne
+
+    def fake_parse(system, user, model, **kw):
+        seen["user"] = user
+        return ScriptPlan(scripts=[Script(angle=f"a{i}", title="t", lines=[Line(text=text, broll=["y"])],
+                                          description="d", hashtags=[], source_ts=0, score=80)
+                                   for i in range(4)])
+
+    monkeypatch.setattr(claude, "parse", fake_parse)
+    cfg = ClientConfig(name="x", explainer=ExplainerConfig(
+        shorts_per_episode=2, experiments=ExperimentsConfig(ending=["cta", "loop"])))
+    t = Transcript(words=[], segments=[Segment(text="hello", s=0, e=1)])
+    out = write_scripts(t, cfg, "Ep", [])
+    assert "Ending experiment" in seen["user"] and "SEAMLESS LOOP" in seen["user"]
+    assert "Hook experiment" not in seen["user"]
+    assert Counter(s.ending for s in out) == {"cta": 2, "loop": 2}
+    kept = filter_scripts(out, t, cfg)
+    assert [s.ending for s in kept] == ["loop", "loop"]
+
+
+def test_ending_experiment_ranks_by_average_viewed(tmp_path):
+    from clipper.db import Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, session, utcnow
+    (tmp_path / "config" / "clients").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "clients" / "ch.yaml").write_text(
+        'mode: explainer\nexplainer: {experiments: {ending: [cta, loop]}}\n')
+    old = utcnow() - timedelta(days=5)
+    with session() as s:
+        s.add(Video(id="v", client="ch", source="x", title="Zdroj", status=VideoStatus.DONE))
+        for i, (ending, yt) in enumerate([("cta", "abcdefghij1"), ("loop", "abcdefghij2")], 1):
+            s.add(Clip(id=i, video_id="v", idx=i, kind=ClipKind.SHORT, start=0, end=30, title=f"K{i}",
+                       status=ClipStatus.PUBLISHED, payload_json=json.dumps({"exp": {"ending": ending}})))
+            s.add(Post(clip_id=i, client="ch", scheduled_at=old, status=PostStatus.PUBLISHED,
+                       response=json.dumps({"results": [{"platform": "youtube", "platform_post_id": yt}]})))
+        s.commit()
+    # cta: víc lidí zůstalo (stayed), loop: víc dokoukáno (avg) → vede loop
+    experiments.import_stats(experiments.parse_export(CSV.encode(), "t.csv"))
+    experiments.import_stats([{"youtube_id": "abcdefghij2", "views": 300, "stayed_pct": 48.0,
+                               "avg_pct": 112.0}])
+    [rep] = experiments.report()
+    assert rep.metric == "avg_pct"
+    assert [(r.variant, r.leader) for r in rep.rows] == [("cta", False), ("loop", True)]
+
+
+def test_loop_short_renders_without_spoken_cta(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from clipper import notify, pipeline
+    from clipper.config import ClientConfig, ExplainerConfig
+    from clipper.db import Clip, ClipKind, ClipStatus, Video, session
+    from clipper.explainer import produce as produce_mod
+
+    calls = []
+
+    def fake_produce(lines, broll, cfg, out, **kw):
+        calls.append((lines, broll, kw))
+        return SimpleNamespace(file=out, duration=25.0, credits=[], gameplay_credits=[], voice="v",
+                               gameplay_segment=None, music=None, sfx=[], clean_frame=None)
+
+    monkeypatch.setattr(produce_mod, "produce", fake_produce)
+    monkeypatch.setattr(notify, "send", lambda *a, **k: None)
+    cfg = ClientConfig(name="ch", mode="explainer", explainer=ExplainerConfig(cta="Follow us."))
+    line = {"text": "Hook.", "broll": ["x"], "emphasis": [], "graphic": None}
+    with session() as s:
+        s.add(Video(id="v", client="ch", source="x", title="Ep"))
+        for i, ending in enumerate(["cta", "loop"], 1):
+            s.add(Clip(video_id="v", idx=i, kind=ClipKind.SHORT, start=0, end=0, title=f"K{i}",
+                       status=ClipStatus.PLANNED, payload_json=json.dumps(
+                           {"lines": [line], "description": "Desc.", "exp": {"ending": ending}})))
+        s.commit()
+        v = s.get(Video, "v")
+    pipeline._step_explainer_render(v, cfg)
+    (cta_lines, cta_broll, cta_kw), (loop_lines, loop_broll, loop_kw) = calls
+    assert cta_lines == ["Hook.", "Follow us."] and len(cta_broll) == 2 and not cta_kw["loop"]
+    assert loop_lines == ["Hook."] and len(loop_broll) == 1 and len(loop_kw["graphics"]) == 1 and loop_kw["loop"]
+    with session() as s:
+        descs = {c.idx: c.description for c in s.exec(pipeline.select(Clip))}
+    assert "Follow us." not in descs[1] and descs[2].startswith("Desc.\n\nFollow us.")
+
+
+def test_filter_rejects_scripts_over_word_limit():
+    from clipper.config import ClientConfig
+    from clipper.explainer.scripts import Line, Script, filter_scripts
+    from clipper.transcribe import Segment, Transcript
+
+    def script(n, ending=""):
+        text = " ".join(f"w{i}" for i in range(n))
+        return Script(angle="a", title=f"{n}{ending}", lines=[Line(text=text, broll=["y"])], description="d",
+                      hashtags=[], source_ts=0, score=80, ending=ending)
+
+    t = Transcript(words=[], segments=[Segment(text="hello", s=0, e=1)])
+    kept = filter_scripts([script(130), script(150), script(80, "loop"), script(110, "loop")], t,
+                          ClientConfig(name="x"))
+    assert sorted(s.title for s in kept) == ["130", "80loop"]

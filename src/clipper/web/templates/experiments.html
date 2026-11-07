@@ -39,7 +39,7 @@
         <td class="r num">{{ r.with_data }}{% if r.waiting %} <span class="exp-wait" title="Vyšlo, ale zatím se nepočítá: short je mladší 2 dnů (ještě sbírá zhlédnutí), nebo nebyl v posledním exportu">+{{ r.waiting }} čeká</span>{% endif %}</td>
         <td class="r num {{ 'strong' if r.leader and rep.metric == 'views' }}">{{ "{:,.0f}".format(r.views).replace(",", " ") if r.views is not none else "–" }}</td>
         <td class="r num {{ 'strong' if r.leader and rep.metric == 'stayed' }}">{{ "%.0f %%"|format(r.stayed) if r.stayed is not none else "–" }}</td>
-        <td class="r num">{{ "%.0f %%"|format(r.avg_pct) if r.avg_pct is not none else "–" }}</td>
+        <td class="r num {{ 'strong' if r.leader and rep.metric == 'avg_pct' }}">{{ "%.0f %%"|format(r.avg_pct) if r.avg_pct is not none else "–" }}</td>
       </tr>
     {% endfor %}
     </tbody>

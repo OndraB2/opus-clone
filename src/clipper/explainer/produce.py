@@ -117,6 +117,20 @@ def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[f
     return picker.finalize(out)  # gameplay záběry z jednoho úseku přesně potřebné délky
 
 
+def _trim_tail_silence(voice: Path, keep: float = 0.08) -> None:
+    """Ticho na konci hlasu (TTS ho přidává ~0,3–0,8 s) by ve smyčce prozradilo střih na začátek."""
+    import subprocess
+
+    tmp = voice.with_suffix(".trim.mp3")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(voice), "-af",
+                    f"areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence={keep},areverse",
+                    "-b:a", "160k", str(tmp)], check=True)
+    if probe(tmp)["duration"] > 1.0:  # pojistka: nikdy neuříznout víc než ticho
+        tmp.replace(voice)
+    else:
+        tmp.unlink(missing_ok=True)
+
+
 def _speed_up(voice: Path, total: float, max_seconds: float) -> float:
     """Short delší než limit: zrychlit hlas (atempo zachová výšku), nejvýš o 20 %."""
     import subprocess
@@ -138,7 +152,7 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
             gameplay_hint: dict | None = None, background: str | None = None,
             emphasis: list[list[str]] | None = None, graphics: list[dict | None] | None = None,
             stills: list[tuple[str, str] | None] | None = None, chapters: list[tuple[int, str]] | None = None,
-            lower_thirds: list[dict | None] | None = None) -> Produced:
+            lower_thirds: list[dict | None] | None = None, loop: bool = False) -> Produced:
     """lines: věty k namluvení; broll: klíčová slova pro každou větu (stejná délka).
 
     background: přepíše explainer.background (varianta experimentu).
@@ -147,6 +161,8 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     stills: fotka ke každé větě jako (soubor, kredit) nebo None (wiki dokumenty).
     chapters: [(index věty, název)] – karta kapitoly na začátku věty.
     lower_thirds: popisek jména ke každé větě ({"name", "detail"}) nebo None.
+    loop: short jako smyčka – bez ticha na konci hlasu a bez úderu na začátku, aby přechod
+    z konce na začátek nebyl slyšet.
     """
     ex = cfg.explainer
     if background:
@@ -157,6 +173,8 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     voice_name = voices_for(ex.tts_provider, ex.voices)[seed % len(voices_for(ex.tts_provider, ex.voices))]
     voice = synthesize(" ".join(lines), ex.tts_provider, voice_name, ex.voice_instructions,
                        out.with_suffix(".voice.mp3"))
+    if loop:
+        _trim_tail_silence(voice)
     total = probe(voice)["duration"]
     if not landscape and total > ex.max_seconds:
         total = _speed_up(voice, total, ex.max_seconds)
@@ -196,7 +214,7 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     overlays = _overlays(cfg, graphics, chapters, lower_thirds, times, total, width, height, style.highlight,
                          gfx_dir, skip_first=bool(title))
     # efekty jen u shortů – v 9minutovém videu by „whoosh“ každé 4 s obtěžoval
-    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title),
+    sfx = [] if landscape else plan_sfx(ex, shots, words, keywords, seed, bool(title) and not loop,
                                         [o[1] for o in overlays if o[3] == "graphic"])
     try:
         compose(shots, voice, ass, out, width, height, music, ex.music_gap_db, bottom=bottom,

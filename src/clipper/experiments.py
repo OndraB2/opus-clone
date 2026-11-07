@@ -33,11 +33,26 @@ HOOKS = {
              "(e.g. 'In 1997, Apple had 90 days of cash left.')",
 }
 
-EXPERIMENTS = {"hook": "Háček (první věta)", "background": "Pozadí"}
+# Popis konce shortu pro Claude (délka scénáře + poslední věta)
+ENDINGS = {
+    "cta": "the standard format: 100-130 words, ending with a satisfying conclusion or lesson "
+           "(a spoken call-to-action is appended automatically)",
+    "loop": "a SEAMLESS LOOP: only 55-80 words (~22-32 seconds). Write the last sentence first: it must "
+            "flow straight back into sentence 1, so that the hook reads as its continuation when the video "
+            "restarts (e.g. last: 'And that is exactly why...' -> first: 'Costco loses money on every hot "
+            "dog.'). No wrap-up, no 'so remember', no sign-off and no call-to-action: stop mid-momentum, "
+            "the hook is the payoff the viewer hears next",
+}
+
+EXPERIMENTS = {"hook": "Háček (první věta)", "background": "Pozadí", "ending": "Konec a délka"}
 VARIANT_LABELS = {
     "question": "otázka", "number": "číslo", "contrarian": "provokace", "story": "příběh",
     "stock": "záběry k tématu", "gameplay": "gameplay", "mix": "mix",
+    "cta": "výzva k odběru (~45 s)", "loop": "smyčka (~25 s)",
 }
+# Podle čeho se určuje vedoucí varianta (výchozí: „zhlédnuto vs. přejeto“). Konec shortu nemění,
+# kolik lidí ho přeskočí, ale kolik ho dokoukají / pustí znovu → průměrné procento zhlédnutí.
+METRICS = {"ending": "avg_pct"}
 MIN_N = 30  # shortů s daty na variantu, než je výsledek spolehlivý
 MIN_AGE = timedelta(days=2)  # čerstvé shorty ještě sbírají zhlédnutí → do vyhodnocení nepočítat
 
@@ -75,6 +90,13 @@ def hook_instructions(assigned: list[str]) -> str:
     rows = "\n".join(f"{i}. {h}: open with {HOOKS[h]}" for i, h in enumerate(assigned, 1))
     return ("\n\nHook experiment (required): sentence 1 of each script must use the hook style assigned "
             f"to its position in your list. Keep the hook honest and specific.\n{rows}")
+
+
+def ending_instructions(assigned: list[str]) -> str:
+    """Pokyn pro Claude: jaký konec a délku má mít který scénář (podle pořadí)."""
+    rows = "\n".join(f"{i}. {e}: write {ENDINGS[e]}" for i, e in enumerate(assigned, 1))
+    return ("\n\nEnding experiment (required, overrides the word count above): each script must use the "
+            f"format assigned to its position in your list.\n{rows}")
 
 
 # ---------------------------------------------------------------- import ze Studia
@@ -198,7 +220,7 @@ class ExperimentReport:
     rows: list[VariantRow] = field(default_factory=list)
     active: bool = True  # experiment je v configu zapnutý
     enough: bool = False  # každá varianta má aspoň MIN_N shortů s daty
-    metric: str = "stayed"  # podle čeho se určuje vedoucí varianta
+    metric: str = "stayed"  # podle čeho se určuje vedoucí varianta (stayed | avg_pct | views)
 
 
 def report() -> list[ExperimentReport]:
@@ -236,7 +258,8 @@ def report() -> list[ExperimentReport]:
             row.avg_pct = _median([d.avg_pct for d in data if d.avg_pct is not None])
             rep.rows.append(row)
         rep.rows.sort(key=lambda r: list(variants).index(r.variant))
-        rep.metric = "stayed" if any(r.stayed is not None for r in rep.rows) else "views"
+        wanted = METRICS.get(key, "stayed")
+        rep.metric = wanted if any(getattr(r, wanted) is not None for r in rep.rows) else "views"
         scored = [r for r in rep.rows if getattr(r, rep.metric) is not None]
         if len(scored) >= 2:
             max(scored, key=lambda r: getattr(r, rep.metric)).leader = True

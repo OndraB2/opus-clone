@@ -43,6 +43,7 @@ explainer:
   cta: "Follow Marble Mind for a Stoic idea every day."
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
     hook: [question, contrarian, story]    # otázka / provokativní tvrzení / konkrétní moment z historie
+    ending: [cta, loop]                    # ~45 s s výzvou k odběru (kontrola) / ~25 s smyčka bez výzvy
   longform:
     enabled: true             # nedělní kompilace nejlepších myšlenek týdne
     weekday: 6

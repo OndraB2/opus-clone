@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from clipper import claude
 from clipper.config import ClientConfig, get_settings
 from clipper.db import Clip, Video, kv_get, kv_set, session, utcnow
-from clipper.explainer.longform import LongScript, render_long
+from clipper.explainer.longform import LONG_CRAFT, LongScript, render_long
 
 log = logging.getLogger(__name__)
 
@@ -53,10 +53,10 @@ Rules:
 article is vague, stay vague.
 - Write in your own words (do not copy sentences); tell it as a story with tension, stakes and \
 turning points, not as an encyclopedia entry.
-- Intro: a strong hook in the first sentence (the most dramatic moment or paradox) and a clear \
-promise of what the viewer will learn.
-- 4-6 chapters in chronological or dramatic order, smooth transitions, one clear lesson at the end \
-of each chapter.
+- Curiosity loop: the intro poses the story's central mystery or paradox. In the first chapters, \
+offer the obvious explanation, then overturn it (roughly a quarter of the way in) to reveal the real, \
+deeper story - make that reversal unmistakable, or viewers think they already know the answer and leave.
+- 4-6 chapters in chronological or dramatic order; each chapter has one clear takeaway.
 - Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
 - Real photos: when a photo list is provided, set `photo` on sentences the photo truly shows (a person, \
 place, product or event being discussed) - roughly every second or third sentence while relevant, each \
@@ -64,7 +64,7 @@ photo at most twice, never a mismatched one.
 - Add a `lower_third` (name + role/year) the first time each key person or company appears - at most 6.
 - Mark 0-2 emphasis words per sentence. Add an animated `graphic` to at most one sentence per chapter: \
 a timeline of key dates, a counter for a striking number or a comparison - only with values from the article.
-- Outro: the single biggest lesson from the story and a subscribe call-to-action."""
+- Outro: the single biggest lesson from the story.""" + LONG_CRAFT
 
 
 def _headers() -> dict:
