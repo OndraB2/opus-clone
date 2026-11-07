@@ -36,7 +36,7 @@
       <tr class="{{ 'is-leader' if r.leader }}">
         <th scope="row">{{ r.label }}{% if r.leader %} <span class="exp-lead">{{ "vede" if rep.enough else "zatím vede" }}</span>{% endif %}</th>
         <td class="r num">{{ r.published }}</td>
-        <td class="r num">{{ r.with_data }}</td>
+        <td class="r num">{{ r.with_data }}{% if r.waiting %} <span class="exp-wait" title="Vyšlo, ale zatím se nepočítá: short je mladší 2 dnů (ještě sbírá zhlédnutí), nebo nebyl v posledním exportu">+{{ r.waiting }} čeká</span>{% endif %}</td>
         <td class="r num {{ 'strong' if r.leader and rep.metric == 'views' }}">{{ "{:,.0f}".format(r.views).replace(",", " ") if r.views is not none else "–" }}</td>
         <td class="r num {{ 'strong' if r.leader and rep.metric == 'stayed' }}">{{ "%.0f %%"|format(r.stayed) if r.stayed is not none else "–" }}</td>
         <td class="r num">{{ "%.0f %%"|format(r.avg_pct) if r.avg_pct is not none else "–" }}</td>
@@ -65,5 +65,5 @@
     <button class="btn btn-quiet">Nahrát</button>
   </form>
 </section>
-<p class="footnote">Vedoucí varianta se určuje podle mediánu „zhlédnuto vs. přejeto“ (bez této metriky v exportu podle mediánu zhlédnutí). Medián místo průměru, aby výsledek nezkreslil jeden virální short. Do 2 dnů po vydání se short nepočítá, protože ještě sbírá zhlédnutí. Nové importy přepíšou čísla stejných videí.</p>
+<p class="footnote">Shorty vydané před zapnutím experimentu variantu nemají: jejich čísla se uloží, ale do tabulek nepatří. „Čeká“ znamená short s variantou, který je mladší 2 dnů nebo ještě nebyl v exportu; započítá se při dalším importu. Vedoucí varianta se určuje podle mediánu „zhlédnuto vs. přejeto“ (bez této metriky v exportu podle mediánu zhlédnutí). Medián místo průměru, aby výsledek nezkreslil jeden virální short. Do 2 dnů po vydání se short nepočítá, protože ještě sbírá zhlédnutí. Nové importy přepíšou čísla stejných videí.</p>
 {% endblock %}

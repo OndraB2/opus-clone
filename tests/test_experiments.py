@@ -96,6 +96,7 @@ def test_import_and_report(tmp_path):
     q, n = rep.rows
     assert (q.variant, q.published, q.with_data, q.views, q.stayed, q.leader) == ("question", 1, 1, 1200, 71.5, True)
     assert (n.variant, n.published, n.with_data, n.views, n.leader) == ("number", 2, 1, 300, False)
+    assert (q.waiting, n.waiting) == (0, 1)  # třetí short je čerstvý → čeká
 
 
 def test_experiments_page_and_upload(tmp_path):
@@ -108,3 +109,14 @@ def test_experiments_page_and_upload(tmp_path):
     assert "zatím vede" in r.text and "1 200" in r.text
     r = client.post("/experimenty/import", files={"soubor": ("x.csv", b"Date,Views\n1,2\n", "text/csv")})
     assert "Import se nepovedl" in r.text
+
+
+def test_parse_export_real_czech_studio_header():
+    csv = ("Obsah,Název videa,Čas zveřejnění videa,Délka,Průměrná doba sledování,Průměrná míra sledování (%),"
+           "Zůstali a sledovali (%),Zhlédnutí,Doba sledování (hodin),Odběratelé,Zobrazení miniatury,"
+           "Míra prokliku miniatur (%)\n"
+           "Celkem,,,,0:00:29,51.89,44.93,624,2.3463,1,224,0.45\n"
+           'duqySkMGMos,Why a 50-Person SpaceX Was Destined to Beat Giants #shorts,"Nov 6, 2026",52,0:00:33,'
+           "63.47,56.03,135,0.6183,1,7,0\n")
+    assert experiments.parse_export(csv.encode(), "Table data.csv") == [
+        {"youtube_id": "duqySkMGMos", "views": 135, "avg_pct": 63.47, "stayed_pct": 56.03}]

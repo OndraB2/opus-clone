@@ -128,7 +128,7 @@ def parse_export(data: bytes, filename: str = "") -> list[dict]:
     if not any(YT_ID.match((r.get(id_col) or "").strip()) for r in rows):
         raise ValueError("V CSV chybí sloupec s ID videa (Content / Obsah)")
     views = _find(headers, "views", "zhlédnutí", "počet zhlédnutí", exact=True)
-    avg = _find(headers, "average percentage viewed", "průměrné procento")
+    avg = _find(headers, "average percentage viewed", "průměrné procento", "průměrná míra sledování")
     stayed = _find(headers, "stayed to watch", "swiped", "zůstal", "přejet")
     out = []
     for r in rows:
@@ -183,6 +183,7 @@ class VariantRow:
     label: str
     published: int = 0  # publikovaných shortů s touto variantou
     with_data: int = 0  # z nich s importovanými čísly (a aspoň 2 dny starých)
+    waiting: int = 0  # vyšlo, ale čísla zatím nejsou (mladší 2 dnů nebo ještě nebyly v exportu)
     views: float | None = None  # medián zhlédnutí
     stayed: float | None = None  # medián „zhlédnuto“ v %
     avg_pct: float | None = None  # medián průměrného procenta zhlédnutí
@@ -229,6 +230,7 @@ def report() -> list[ExperimentReport]:
             data = [stats[c.id] for c, p in pairs if c.id in stats
                     and _utc(stats[c.id].imported_at) - _utc(p.scheduled_at) >= MIN_AGE]
             row.with_data = len(data)
+            row.waiting = row.published - row.with_data
             row.views = _median([d.views for d in data])
             row.stayed = _median([d.stayed_pct for d in data if d.stayed_pct is not None])
             row.avg_pct = _median([d.avg_pct for d in data if d.avg_pct is not None])
