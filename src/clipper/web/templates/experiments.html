@@ -8,7 +8,7 @@
 </div>
 
 {% if error %}<p class="exp-flash is-error" role="alert">Import se nepovedl: {{ error }}</p>
-{% elif loaded is not none %}<p class="exp-flash" role="status">Načteno {{ loaded }} videí, z toho {{ ours }} našich publikovaných.{% if not ours %} Žádné nesedí: exportuješ správný kanál a je v exportu sloupec s ID videa (Content)?{% endif %}</p>{% endif %}
+{% elif loaded is not none %}<p class="exp-flash" role="status">Načteno {{ loaded }} videí, z toho {{ ours }} našich publikovaných.{% if not ours %} Žádné nesedí: exportuješ správný kanál a je v exportu sloupec s ID videa (Content)?{% else %}{% if no_variant %} {{ no_variant }} z nich nemá variantu (vznikly před zapnutím experimentu), do vyhodnocení se nepočítají.{% endif %}{% if fresh %} {{ fresh }} je mladších 2 dnů, započítají se při dalším importu.{% endif %}{% endif %}</p>{% endif %}
 
 {% if reports %}
 <div class="exp-list">

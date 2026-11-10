@@ -49,6 +49,8 @@ def build_fields(cfg: PublishConfig, title: str, description: str, hashtags: lis
             ("privacyStatus", cfg.youtube_privacy),
         ]
         fields += [("tags[]", t.lstrip("#")) for t in tags]
+        if ai:  # „Altered or synthetic content“: AI hlas jako vypravěč označení vyžaduje
+            fields.append(("containsSyntheticMedia", "true"))
     if "tiktok" in platforms:
         fields.append(("tiktok_title", caption[:2200]))
         if ai:

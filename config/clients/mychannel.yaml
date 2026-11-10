@@ -26,7 +26,9 @@ explainer:
   min_score: 65
   tts_provider: openai      # openai | elevenlabs | piper (zdarma, offline)
   voices: []                # prázdné = výchozí (openai: onyx, nova, ash) – rotují se
-  background: mix           # stock (Pexels/Pixabay) | gameplay | mix (gameplay = jeden souvislý úsek, mix = navazující)
+  # 2026-11-09: gameplay vypnutý. Od 6. 11. odpoledne měly shorty 0–3 zhlédnutí, Marble Mind (bez gameplaye,
+  # jinak stejný kód) ve stejné dny rostl. Minecraft parkour „No Copyright“ používají tisíce kanálů.
+  background: stock         # stock (Pexels/Pixabay) | gameplay | mix (gameplay = jeden souvislý úsek, mix = navazující)
   layout: full              # full | split (nahoře záběry k tématu, dole souvislý gameplay)
   gameplay_dir: assets/gameplay
   gameplay_ratio: 0.3
@@ -39,8 +41,8 @@ explainer:
   cta: "Follow Distilled Ideas for one big idea every day."
   experiments:              # každý short dostane náhodně jednu variantu → panel → Experimenty
     hook: [question, number, contrarian]   # první věta: otázka / šokující číslo / provokativní tvrzení
-    background: [mix, gameplay, stock]     # mix = dosavadní střídání (kontrola) / jen gameplay / jen záběry k tématu
-    # ending: [cta, loop]                  # až doběhne background: ~45 s s výzvou (kontrola) / ~25 s smyčka bez výzvy
+    # background: [mix, gameplay, stock]   # ukončeno 2026-11-09 (viz background výše)
+    # ending: [cta, loop]                  # až se zhlédnutí vrátí: ~45 s s výzvou (kontrola) / ~25 s smyčka bez výzvy
   longform:
     enabled: true
     weekday: 6              # neděle

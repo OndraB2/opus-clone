@@ -27,7 +27,8 @@ def test_rotation_is_balanced():
 def test_parse_export_csv_and_zip():
     rows = experiments.parse_export(CSV.encode("utf-8-sig"), "Table data.csv")
     assert [r["youtube_id"] for r in rows] == ["abcdefghij1", "abcdefghij2", "zzzzzzzzzzz"]  # bez „Total“
-    assert rows[0] == {"youtube_id": "abcdefghij1", "views": 1200, "stayed_pct": 71.5, "avg_pct": 88.2}
+    assert rows[0] == {"youtube_id": "abcdefghij1", "views": 1200, "stayed_pct": 71.5, "avg_pct": 88.2,
+                       "title": "One"}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("Chart data.csv", "Date,Views\n2026-11-01,5\n")
@@ -38,7 +39,7 @@ def test_parse_export_csv_and_zip():
 def test_parse_export_czech_numbers():
     csv = "Obsah,Název videa,Zhlédnutí,Průměrné procento zhlédnutí (%)\nabcdefghij1,A,1 234,\"72,5\"\n"
     assert experiments.parse_export(csv.encode(), "t.csv") == [
-        {"youtube_id": "abcdefghij1", "views": 1234, "avg_pct": 72.5, "stayed_pct": None}]
+        {"youtube_id": "abcdefghij1", "views": 1234, "avg_pct": 72.5, "stayed_pct": None, "title": "A"}]
     with pytest.raises(ValueError):
         experiments.parse_export(b"Date,Views\n2026-11-01,5\n", "t.csv")
 
@@ -90,7 +91,7 @@ def test_import_and_report(tmp_path):
     _seed_published(tmp_path)
     rows = experiments.parse_export(CSV.encode(), "t.csv") + [
         {"youtube_id": "abcdefghij3", "views": 9999, "stayed_pct": 99.0, "avg_pct": 99.0}]
-    assert experiments.import_stats(rows) == (3, 4)
+    assert experiments.import_stats(rows) == (3, 4, 0, 1)  # 3 naše, 4 řádky, 0 bez varianty, 1 čerstvý
     [rep] = experiments.report()
     assert (rep.client, rep.key, rep.metric, rep.enough) == ("ch", "hook", "stayed", False)
     q, n = rep.rows
@@ -119,7 +120,8 @@ def test_parse_export_real_czech_studio_header():
            'duqySkMGMos,Why a 50-Person SpaceX Was Destined to Beat Giants #shorts,"Nov 6, 2026",52,0:00:33,'
            "63.47,56.03,135,0.6183,1,7,0\n")
     assert experiments.parse_export(csv.encode(), "Table data.csv") == [
-        {"youtube_id": "duqySkMGMos", "views": 135, "avg_pct": 63.47, "stayed_pct": 56.03}]
+        {"youtube_id": "duqySkMGMos", "views": 135, "avg_pct": 63.47, "stayed_pct": 56.03,
+         "title": "Why a 50-Person SpaceX Was Destined to Beat Giants #shorts"}]
 
 
 def test_write_scripts_assigns_endings_and_filter_allows_short_loops(monkeypatch):
@@ -222,3 +224,31 @@ def test_filter_rejects_scripts_over_word_limit():
     kept = filter_scripts([script(130), script(150), script(80, "loop"), script(110, "loop")], t,
                           ClientConfig(name="x"))
     assert sorted(s.title for s in kept) == ["130", "80loop"]
+
+
+def test_import_matches_truncated_response_and_title_and_counts_unassigned(tmp_path):
+    from clipper.db import Clip, ClipKind, ClipStatus, Post, PostStatus, Video, VideoStatus, session, utcnow
+    (tmp_path / "config" / "clients").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "clients" / "ch.yaml").write_text(
+        'mode: explainer\nexplainer: {experiments: {hook: [question, story]}}\n')
+    old = utcnow() - timedelta(days=5)
+    full = json.dumps({"status": "completed", "results": [
+        {"platform": "instagram", "success": True, "platform_post_id": "17890000000000000", "url": "x" * 300},
+        {"platform": "youtube", "success": True, "platform_post_id": "abcdefghij1", "url": "y" * 5000}]})
+    responses = [full[:4000],  # oříznutá odpověď = neplatný JSON, ID je ale v textu
+                 json.dumps({"status": "completed", "results": []}),  # ID chybí → párovat podle názvu
+                 json.dumps({"results": [{"platform": "youtube", "platform_post_id": "abcdefghij3"}]})]
+    with session() as s:
+        s.add(Video(id="v", client="ch", source="x", title="Zdroj", status=VideoStatus.DONE))
+        for i, (resp, exp) in enumerate(zip(responses, [{"hook": "question"}, {"hook": "story"}, {}]), 1):
+            s.add(Clip(id=i, video_id="v", idx=i, kind=ClipKind.SHORT, start=0, end=50, title=f"Title {i}",
+                       status=ClipStatus.PUBLISHED, payload_json=json.dumps({"exp": exp})))
+            s.add(Post(clip_id=i, client="ch", scheduled_at=old, status=PostStatus.PUBLISHED, response=resp))
+        s.commit()
+    rows = [{"youtube_id": "abcdefghij1", "views": 10, "avg_pct": 50.0, "stayed_pct": 60.0, "title": "x"},
+            {"youtube_id": "abcdefghij2", "views": 20, "avg_pct": 50.0, "stayed_pct": 70.0,
+             "title": "Title 2 #shorts"},
+            {"youtube_id": "abcdefghij3", "views": 30, "avg_pct": 50.0, "stayed_pct": 80.0, "title": "Title 3"}]
+    assert experiments.import_stats(rows) == (3, 3, 1, 0)  # třetí short je bez varianty
+    [rep] = experiments.report()
+    assert {r.variant: r.with_data for r in rep.rows} == {"question": 1, "story": 1}

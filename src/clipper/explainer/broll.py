@@ -168,7 +168,12 @@ class BrollPicker:
             s = self._stock(keywords, duration, prefer, avoid)
             if s:
                 return s
-        if allow_gameplay and self.gameplay:
+        if mode in ("stock", "pexels") and has_stock:
+            # jen záběry k tématu: gameplay ani jako záloha (převzaté záběry mohou omezit dosah kanálu)
+            s = self._stock(keywords, duration)  # bez vyřazených kontrolou záběrů – lepší než nic
+            if s:
+                return s
+        elif allow_gameplay and self.gameplay:
             return Shot(None, 0.0, duration, pending=True)  # přesné místo doplní finalize()
         if has_stock and want_gameplay:  # gameplay chtěný, ale složka prázdná → stock
             s = self._stock(keywords, duration)

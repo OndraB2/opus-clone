@@ -15,6 +15,7 @@ import re
 import statistics
 import zipfile
 from dataclasses import dataclass, field
+from typing import NamedTuple
 from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Field, SQLModel
@@ -152,6 +153,7 @@ def parse_export(data: bytes, filename: str = "") -> list[dict]:
     views = _find(headers, "views", "zhlédnutí", "počet zhlédnutí", exact=True)
     avg = _find(headers, "average percentage viewed", "průměrné procento", "průměrná míra sledování")
     stayed = _find(headers, "stayed to watch", "swiped", "zůstal", "přejet")
+    title = _find(headers, "video title", "název videa")
     out = []
     for r in rows:
         vid = (r.get(id_col) or "").strip()
@@ -159,8 +161,24 @@ def parse_export(data: bytes, filename: str = "") -> list[dict]:
             continue  # řádek „Total“ apod.
         out.append({"youtube_id": vid, "views": int(_num(r.get(views)) or 0) if views else 0,
                     "avg_pct": _num(r.get(avg)) if avg else None,
-                    "stayed_pct": _num(r.get(stayed)) if stayed else None})
+                    "stayed_pct": _num(r.get(stayed)) if stayed else None,
+                    "title": (r.get(title) or "").strip() if title else ""})
     return out
+
+
+YT_IN_RESPONSE = re.compile(r'"platform":\s*"youtube"[^{}]*?"platform_post_id":\s*"([A-Za-z0-9_-]{11})"'
+                            r'|"platform_post_id":\s*"([A-Za-z0-9_-]{11})"[^{}]*?"platform":\s*"youtube"')
+
+
+def _response_youtube_ids(raw: str) -> list[str]:
+    """YouTube ID z uložené odpovědi Upload-Post. Odpověď se ukládá oříznutá na 4000 znaků, takže
+    nemusí jít o platný JSON – pak se ID hledá přímo v textu."""
+    try:
+        data = json.loads(raw or "{}")
+    except ValueError:
+        return [a or b for a, b in YT_IN_RESPONSE.findall(raw)]
+    return [r["platform_post_id"] for r in (data.get("results") or [])
+            if r.get("platform") == "youtube" and r.get("platform_post_id")]
 
 
 def youtube_ids() -> dict[str, int]:
@@ -169,24 +187,56 @@ def youtube_ids() -> dict[str, int]:
     with session() as s:
         posts = list(s.exec(select(Post).where(Post.status == PostStatus.PUBLISHED)))
     for p in posts:
-        for r in (json.loads(p.response or "{}").get("results") or []):
-            if r.get("platform") == "youtube" and r.get("platform_post_id"):
-                out[r["platform_post_id"]] = p.clip_id
+        for vid in _response_youtube_ids(p.response):
+            out[vid] = p.clip_id
     return out
 
 
-def import_stats(rows: list[dict]) -> tuple[int, int]:
-    """Uloží čísla; vrací (počet našich videí, počet řádků celkem)."""
-    ids = youtube_ids()
+def _norm_title(t: str) -> str:
+    t = re.sub(r"#shorts\b", "", t or "", flags=re.I).replace("…", "")
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def _title_ids() -> dict[str, int]:
+    """Název → clip_id u publikovaných shortů (záloha, když ID v odpovědi chybí). Jen jednoznačné názvy."""
+    with session() as s:
+        clips = list(s.exec(select(Clip).join(Post, Post.clip_id == Clip.id)
+                            .where(Clip.kind == ClipKind.SHORT, Post.status == PostStatus.PUBLISHED)))
+    seen: dict[str, set[int]] = {}
+    for c in clips:
+        seen.setdefault(_norm_title(c.title), set()).add(c.id)
+    return {t: next(iter(ids)) for t, ids in seen.items() if t and len(ids) == 1}
+
+
+class ImportResult(NamedTuple):
+    matched: int  # našich publikovaných videí
+    total: int  # řádků v exportu
+    no_variant: int  # našich bez varianty (vznikly před zapnutím experimentu) → ve vyhodnocení nebudou
+    fresh: int  # s variantou, ale mladších než MIN_AGE → zatím „čeká“
+
+
+def import_stats(rows: list[dict]) -> ImportResult:
+    """Uloží čísla. Páruje podle YouTube ID z odpovědi Upload-Post, jinak podle názvu videa."""
+    ids, titles = youtube_ids(), _title_ids()
     now = utcnow()
-    matched = 0
+    matched: set[int] = set()
     with session() as s:
         for r in rows:
-            clip_id = ids.get(r["youtube_id"])
-            matched += clip_id is not None
+            r = dict(r)
+            title = r.pop("title", "")
+            clip_id = ids.get(r["youtube_id"]) or titles.get(_norm_title(title))
+            if clip_id is not None:
+                matched.add(clip_id)
             s.merge(ShortStat(clip_id=clip_id, imported_at=now, **r))
         s.commit()
-    return matched, len(rows)
+        no_variant = fresh = 0
+        for c, p in s.exec(select(Clip, Post).join(Post, Post.clip_id == Clip.id)
+                           .where(Clip.id.in_(list(matched)), Post.status == PostStatus.PUBLISHED)):
+            if not set(c.payload.get("exp") or {}) & set(EXPERIMENTS):
+                no_variant += 1
+            elif _utc(now) - _utc(p.scheduled_at) < MIN_AGE:
+                fresh += 1
+    return ImportResult(len(matched), len(rows), no_variant, fresh)
 
 
 # ---------------------------------------------------------------- vyhodnocení

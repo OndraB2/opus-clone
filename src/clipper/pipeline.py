@@ -262,11 +262,14 @@ def _step_explainer_render(v: Video, cfg: ClientConfig) -> None:
         p = c.payload
         # smyčka: žádná mluvená výzva na konci (prozradila by konec), výzva jde jen do popisku
         loop = (p.get("exp") or {}).get("ending") == "loop"
+        # varianta pozadí platí, jen dokud experiment běží (po jeho ukončení přerender použije výchozí)
+        bg = (p.get("exp") or {}).get("background")
+        bg = bg if bg in cfg.explainer.experiments.background else None
         cta = [] if loop else [cfg.explainer.cta]
         lines = [ln["text"] for ln in p["lines"]] + cta
         broll = [ln["broll"] for ln in p["lines"]] + [p["lines"][-1]["broll"]] * len(cta)
         res = produce(lines, broll, cfg, d / "shorts" / f"short_{c.idx}.mp4", title=c.title, seed=c.id or 0,
-                      gameplay_hint=p.get("gameplay"), background=(p.get("exp") or {}).get("background"),
+                      gameplay_hint=p.get("gameplay"), background=bg,
                       emphasis=[ln.get("emphasis") or [] for ln in p["lines"]] + [[]] * len(cta),
                       graphics=[ln.get("graphic") for ln in p["lines"]] + [None] * len(cta), loop=loop)
         c.file_path = str(res.file)

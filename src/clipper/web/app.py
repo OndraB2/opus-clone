@@ -380,21 +380,22 @@ def sources(request: Request):
 
 @app.get("/experimenty", response_class=HTMLResponse)
 def experiments_page(request: Request, nacteno: int | None = None, nasich: int | None = None,
-                     chyba: str | None = None):
+                     bez: int = 0, cerstve: int = 0, chyba: str | None = None):
     chans = {c.key: c for c in channels()}
     return render(request, "experiments.html", reports=experiments.report(), chans=chans,
                   last=experiments.last_import(), min_n=experiments.MIN_N, loaded=nacteno, ours=nasich,
-                  error=chyba)
+                  no_variant=bez, fresh=cerstve, error=chyba)
 
 
 @app.post("/experimenty/import")
 async def experiments_import(soubor: UploadFile = File(...)):
     data = await soubor.read()
     try:
-        matched, total = experiments.import_stats(experiments.parse_export(data, soubor.filename or ""))
+        res = experiments.import_stats(experiments.parse_export(data, soubor.filename or ""))
     except (ValueError, UnicodeDecodeError, zipfile.BadZipFile) as e:
         return RedirectResponse(f"/experimenty?chyba={quote(str(e)[:200])}", status_code=303)
-    return RedirectResponse(f"/experimenty?nacteno={total}&nasich={matched}", status_code=303)
+    return RedirectResponse(f"/experimenty?nacteno={res.total}&nasich={res.matched}&bez={res.no_variant}"
+                            f"&cerstve={res.fresh}", status_code=303)
 
 
 @app.get("/naklady", response_class=HTMLResponse)

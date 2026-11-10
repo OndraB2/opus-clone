@@ -81,13 +81,14 @@ def test_upload_fields_longform_and_ai_flags():
     for k, v in build_fields(cfg, "Big Title", "Desc", ["#x"], "rid", kind="longform"):
         d.setdefault(k, []).append(v)
     assert d["platform[]"] == ["youtube"] and d["youtube_title"] == ["Big Title"]
+    assert d["containsSyntheticMedia"] == ["true"]  # dlouhé video jde jen na YouTube → bez aliasu z Instagramu
     s = {}
     for k, v in build_fields(cfg, "T", "D", [], "rid", kind="short"):
         s.setdefault(k, []).append(v)
     assert s["is_aigc"] == ["true"] and s["is_ai_generated"] == ["true"]
     assert s["youtube_title"] == ["T #shorts"]
     c = dict(build_fields(cfg, "T", "D", [], "rid", kind="cut"))
-    assert "is_aigc" not in c
+    assert "is_aigc" not in c and "containsSyntheticMedia" not in c
 
 
 def test_db_migration_adds_columns(tmp_path, monkeypatch):
@@ -419,3 +420,14 @@ def test_compose_overlays_infographic(tmp_path):
         run("-ss", str(t), "-i", str(out), "-frames:v", "1", str(f))
         return Image.open(f).convert("RGB").resize((1, 1)).getpixel((0, 0))[0]
     assert red(0.5) < 40 and red(1.5) > 200 and red(2.6) < 40  # grafika jen ve svém okně
+
+
+def test_stock_mode_never_falls_back_to_gameplay(tmp_path, monkeypatch):
+    from clipper.explainer.broll import BrollPicker
+    gp = _fake_gameplay(tmp_path, seconds=5)
+    _pixabay_mock(monkeypatch, [1])
+    picker = BrollPicker(ExplainerConfig(background="stock", gameplay_dir=gp), "portrait")
+    (picker.cache / "pixabay_1_1080.mp4").write_bytes(b"x")
+    # jediný kandidát vyřazený kontrolou záběrů → dřív gameplay, teď ten stock záběr
+    shot = picker.shot(["kw"], 4.0, avoid={"pixabay_1_1080"})
+    assert not shot.pending and shot.path and shot.path.parent != gp

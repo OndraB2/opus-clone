@@ -172,8 +172,10 @@ def import_stats(path: Path):
     """Nahraje export z YouTube Studia (CSV nebo ZIP) pro vyhodnocení experimentů."""
     from clipper import experiments
 
-    matched, total = experiments.import_stats(experiments.parse_export(path.read_bytes(), path.name))
-    typer.echo(f"Načteno {total} videí, z toho {matched} našich publikovaných")
+    res = experiments.import_stats(experiments.parse_export(path.read_bytes(), path.name))
+    typer.echo(f"Načteno {res.total} videí, z toho {res.matched} našich publikovaných"
+               + (f", {res.no_variant} bez varianty (před zapnutím experimentu)" if res.no_variant else "")
+               + (f", {res.fresh} mladších 2 dnů (započítají se příště)" if res.fresh else ""))
 
 
 @app.command("experiments")
