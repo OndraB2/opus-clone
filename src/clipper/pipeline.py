@@ -595,6 +595,8 @@ def publish_due() -> int:
         with session() as s:
             c = s.get(Clip, p.clip_id)
         cfg = get_client(p.client)
+        if not cfg.publish.enabled:  # vypnutý kanál: naplánované posty počkají (neodejde nic)
+            continue
         try:
             thumb, cover = c.payload.get("thumbnail"), c.payload.get("cover")
             resp = upload_post.upload(Path(c.file_path), cfg.publish, c.title, c.description, c.hashtags,

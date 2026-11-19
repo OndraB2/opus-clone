@@ -273,3 +273,22 @@ def test_reject_cancels_scheduled_post_but_not_published(tmp_path, monkeypatch):
     assert pipeline.decide(2, False).status == ClipStatus.PUBLISHED  # vydané se nemění
     with session() as s:
         assert [p.clip_id for p in s.exec(pipeline.select(Post))] == [2]
+
+
+def test_disabled_channel_publishes_nothing(tmp_path, monkeypatch):
+    from clipper import pipeline
+    from clipper.db import Clip, ClipKind, ClipStatus, Post, PostStatus, Video, session, utcnow
+    from clipper.publish import upload_post
+    (tmp_path / "config" / "clients").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "clients" / "off.yaml").write_text("mode: explainer\npublish: {enabled: false}\n")
+    sent = []
+    monkeypatch.setattr(upload_post, "upload", lambda *a, **k: sent.append(a) or {})
+    with session() as s:
+        s.add(Video(id="v", client="off", source="x", title="Zdroj"))
+        s.add(Clip(id=1, video_id="v", idx=1, kind=ClipKind.SHORT, start=0, end=30, title="K",
+                   status=ClipStatus.SCHEDULED, file_path="x.mp4"))
+        s.add(Post(clip_id=1, client="off", scheduled_at=utcnow(), status=PostStatus.SCHEDULED))
+        s.commit()
+    assert pipeline.publish_due() == 0 and not sent
+    with session() as s:
+        assert s.get(Post, 1).status == PostStatus.SCHEDULED  # počká, nic se neztratí

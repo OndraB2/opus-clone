@@ -16,6 +16,6 @@ topup:                   # doporučené dobití kreditu (stránka Náklady, clip
 
 prices:                  # odhady z ceníků (skutečnost = faktury)
   openai_tts_usd_per_min: 0.015
-  elevenlabs_usd_per_1k_chars: 0.20
+  elevenlabs_usd_per_1k_chars: 0.18   # Creator: 22 $ / 121 000 znaků
   groq_usd_per_hour: {whisper-large-v3: 0.111, whisper-large-v3-turbo: 0.04}
 start_date: 2026-11-03   # od kdy běží placené služby (fixní náklady se počítají od tohoto dne)

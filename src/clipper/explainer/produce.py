@@ -170,8 +170,12 @@ def produce(lines: list[str], broll: list[list[str]], cfg: ClientConfig, out: Pa
     out.parent.mkdir(parents=True, exist_ok=True)
     width, height = (1920, 1080) if landscape else (1080, 1920)
 
-    voice_name = voices_for(ex.tts_provider, ex.voices)[seed % len(voices_for(ex.tts_provider, ex.voices))]
-    voice = synthesize(" ".join(lines), ex.tts_provider, voice_name, ex.voice_instructions,
+    provider, voices = ex.tts_provider, ex.voices
+    if landscape and ex.longform_tts_provider:  # dlouhé video s vlastním hlasem
+        provider, voices = ex.longform_tts_provider, ex.longform_voices
+    pool = voices_for(provider, voices)
+    voice_name = pool[seed % len(pool)]
+    voice = synthesize(" ".join(lines), provider, voice_name, ex.voice_instructions,
                        out.with_suffix(".voice.mp3"))
     if loop:
         _trim_tail_silence(voice)

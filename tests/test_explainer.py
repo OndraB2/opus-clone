@@ -435,3 +435,27 @@ def test_stock_mode_never_falls_back_to_gameplay(tmp_path, monkeypatch):
     # jediný kandidát vyřazený kontrolou záběrů → dřív gameplay, teď ten stock záběr
     shot = picker.shot(["kw"], 4.0, avoid={"pixabay_1_1080"})
     assert not shot.pending and shot.path and shot.path.parent != gp
+
+
+def test_longform_can_use_its_own_voice(tmp_path, monkeypatch):
+    import pytest
+
+    from clipper.config import ClientConfig
+    from clipper.explainer import produce as produce_mod
+
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_synthesize(text, provider, voice, instructions, out):
+        seen.append((provider, voice))
+        raise Stop
+
+    monkeypatch.setattr(produce_mod, "synthesize", fake_synthesize)
+    cfg = ClientConfig(name="x", explainer=ExplainerConfig(
+        tts_provider="elevenlabs", voices=["EL1"], longform_tts_provider="openai", longform_voices=["verse"]))
+    for landscape in (False, True):
+        with pytest.raises(Stop):
+            produce_mod.produce(["Hi."], [["a"]], cfg, tmp_path / "o.mp4", landscape=landscape)
+    assert seen == [("elevenlabs", "EL1"), ("openai", "verse")]

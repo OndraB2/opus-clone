@@ -1,0 +1,82 @@
+# Nový kanál „The Asterisk“ (@TheAsteriskMoney, náhrada za Distilled Ideas, jehož dosah YouTube od 6. 11. 2026 potlačil).
+# Stejný princip (nápady z podcastů → původní scénáře → AI hlas → záběry), ale s poučením z Distilled:
+# žádný gameplay, jen široká témata, 1 short denně, jeden stálý hlas, bez experimentů na začátku.
+# Značka: scripts/brand_asterisk.py → assets/brand/asterisk/
+display_name: "The Asterisk"
+color: "#2EE6A6"
+mode: explainer
+instructions: >-
+  Audience: curious adults (25-45) who want to understand money, business and technology in everyday life.
+  Every short reveals the catch - the asterisk - most people miss behind a familiar company, product,
+  price or headline.
+  Tone: sharp, calm and clear, like a smart friend explaining it over coffee. No hype, no get-rich-quick,
+  no financial advice, no politics.
+
+sources:
+  discover:
+    enabled: true
+    provider: apple_charts
+    country: us
+    categories: [Business, Investing, Technology, Careers]
+    top_n: 30
+    episodes_per_day: 1     # 1 epizoda × 1 short = 1 short denně
+    max_age_days: 4
+    min_score: 60           # úzce oborové epizody dostanou 40–55 → neprojdou
+    blocklist: []
+  youtube_channels: []
+  backfill: false
+  min_source_duration: 900
+
+explainer:
+  language: English
+  niche: "money, business and technology behind everyday life: famous companies, prices, careers, AI"
+  shorts_per_episode: 1     # Claude napíše 3 scénáře, vyjde jen ten nejlepší
+  min_score: 65
+  tts_provider: elevenlabs  # vlastní hlas kanálu, shorty i dokumenty (Creator: 121 000 znaků/měsíc, kanál ~60 000)
+  voices: ["WIuRA6VVHNaMc4s9ZCN9"]   # vlastní hlas kanálu z ElevenLabs (Voice Design)
+  voice_instructions: >-   # jen pro OpenAI (záloha); ElevenLabs tón určuje sám hlas
+    Calm, sharp and curious explainer, like a smart friend sharing something surprising. Natural,
+    conversational pace with short pauses before the key reveal. Warm, never shouty or salesy.
+  background: stock         # jen záběry k tématu, gameplay nikdy
+  layout: full
+  music_dir: assets/music/distilled   # YouTube Audio Library (stejná knihovna, hudba se nehodnotí jako převzatá)
+  grade: punchy
+  motion: true
+  progress_bar: true
+  sfx_dir: assets/sfx
+  music_gap_db: 20
+  cta: "Follow The Asterisk for the catch behind every money story."
+  experiments: {}           # první týdny bez experimentů: nejdřív zjistit, jestli kanál vůbec dostane distribuci
+  longform:
+    enabled: false          # kompilace z 1 shortu denně by byla krátká; zapnout později
+  wiki:
+    enabled: true
+    weekdays: [5]           # jeden dokument týdně (sobota)
+    topics: []
+  thumbnail:
+    font: assets/brand/fonts/subtitles/ArchivoBlack-Regular.ttf
+    logo: assets/brand/asterisk/logo_mark_transparent.png
+
+subtitles:
+  font: "Archivo Black"     # statický řez v assets/brand/fonts/subtitles
+  fonts_dir: assets/brand/fonts/subtitles
+  bold: false
+  title_box: true           # úvodní nadpis v mátovém pruhu
+  size: 80                  # Archivo Black je širší než Montserrat
+  highlight: "#2EE6A6"
+  uppercase: true
+  position_y: 0.62
+  max_words: 3
+
+approval: telegram
+
+publish:
+  enabled: true
+  profile: "TheAsterisk"    # Upload-Post → YouTube „The Asterisk Money“
+  platforms: [youtube]      # Instagram přidat, až bude založený účet
+  youtube_ai_label: false
+  youtube_category: "27"    # Education
+  youtube_privacy: public
+  timezone: America/New_York
+  slots: ["17:00"]
+  max_per_day: 1

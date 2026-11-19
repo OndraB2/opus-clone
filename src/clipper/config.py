@@ -197,6 +197,10 @@ class ExplainerConfig(BaseModel):
     shorts_per_episode: int = 4
     min_score: int = 65
     tts_provider: Literal["openai", "elevenlabs", "piper"] = "openai"
+    # Volitelně jiný hlas pro dlouhá videa (např. shorty přes ElevenLabs, dokumenty levněji přes OpenAI).
+    # None = stejně jako shorty.
+    longform_tts_provider: Literal["openai", "elevenlabs", "piper"] | None = None
+    longform_voices: list[str] = Field(default_factory=list)
     voices: list[str] = Field(default_factory=list)  # prázdné = výchozí hlasy poskytovatele
     voice_instructions: str = (
         "Confident, energetic storyteller. Brisk, natural short-form pace, clear emphasis on key words, "

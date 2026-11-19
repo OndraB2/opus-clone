@@ -6,7 +6,7 @@ mode: explainer
 sources:
   # Automatické hledání: top podcasty v kategoriích → nové epizody → Claude vybere nejlepší
   discover:
-    enabled: true
+    enabled: false          # 2026-11-19: kanál vypnutý, nahradil ho The Asterisk (asterisk.yaml)
     provider: apple_charts  # apple_charts (bez klíče) | podcastindex (PODCASTINDEX_KEY/SECRET)
     country: us
     categories: [Entrepreneurship, Investing, Technology]
@@ -44,12 +44,12 @@ explainer:
     # background: [mix, gameplay, stock]   # ukončeno 2026-11-09 (viz background výše)
     # ending: [cta, loop]                  # až se zhlédnutí vrátí: ~45 s s výzvou (kontrola) / ~25 s smyčka bez výzvy
   longform:
-    enabled: true
+    enabled: false          # kanál vypnutý
     weekday: 6              # neděle
     ideas: 6
     publish_time: "17:00"
   wiki:                     # dlouhá videa (8–10 min) z článků Wikipedie → hodiny sledování pro YPP
-    enabled: true
+    enabled: false          # kanál vypnutý
     weekdays: [2, 5]        # středa a sobota (neděle = kompilace)
     topics: []              # vlastní fronta, např. ["Nintendo", "Theranos"]; prázdné = navrhne Claude
 
@@ -67,7 +67,7 @@ subtitles:
 approval: telegram          # první týdny kontrolovat ručně, pak auto
 
 publish:
-  enabled: true
+  enabled: false            # 2026-11-19: kanál vypnutý (YouTube potlačil dosah od 6. 11.), nic neodchází
   youtube_ai_label: false     # neutrální AI vypravěč štítek „Altered or synthetic content“ nepotřebuje
   youtube_category: "27"     # Education (výchozí 22 = People & Blogs)
   youtube_privacy: public      # public | unlisted | private
