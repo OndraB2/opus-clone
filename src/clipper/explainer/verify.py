@@ -27,7 +27,8 @@ SYSTEM = """You check stock footage for a narrated video. For each numbered sent
 clips (one preview frame each). Rank the candidates that visually fit what the sentence says or \
 evokes - a viewer should not find the shot random or off-topic. Leave out candidates that do not fit \
 (wrong subject, unrelated scene, misleading, low quality, visible text/logos that contradict the \
-sentence). An empty ranking is fine when nothing fits."""
+sentence). Prefer a literal match of what the sentence talks about; a plain but clearly related shot \
+beats a striking one that is off-topic. An empty ranking is fine when nothing fits."""
 
 
 class Pick(BaseModel):

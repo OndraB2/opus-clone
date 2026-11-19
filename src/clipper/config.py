@@ -230,7 +230,7 @@ class ExplainerConfig(BaseModel):
     # Kontrola záběrů: Claude z náhledů několika kandidátů vybere ten, který k větě opravdu sedí.
     verify_broll: bool = True
     verify_model: str = "claude-haiku-5-5"  # levný model stačí (≈ 0,001 $ za short)
-    verify_candidates: int = 4
+    verify_candidates: int = 6  # kandidátů na větu, střídavě ze všech hledaných výrazů
     cta: str = "Follow for more ideas like this."
     longform: LongformConfig = Field(default_factory=LongformConfig)
     wiki: WikiConfig = Field(default_factory=WikiConfig)

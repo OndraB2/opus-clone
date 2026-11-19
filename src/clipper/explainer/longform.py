@@ -67,7 +67,8 @@ Rules:
 add context, concrete examples and practical takeaways. Never quote at length.
 - Pick the single most intriguing idea (or the thread connecting them) as the video's central question.
 - One chapter per idea, in the most compelling order (strongest idea first after the intro).
-- Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Short spoken sentences. Each sentence gets 3 literal stock-footage search terms for what that sentence \
+shows (1-3 words, no brand or person names, last one a safe generic fallback - see the `broll` field).
 - Add a `lower_third` (name + role/year) the first time a key person or company appears - at most 4.
 - Mark 0-2 emphasis words per sentence. Add an animated `graphic` (counter / compare / timeline) to at \
 most one sentence per chapter, only for real numbers or dates from the ideas - never invented.

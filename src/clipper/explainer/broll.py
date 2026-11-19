@@ -252,28 +252,38 @@ class BrollPicker:
         pool = [c for c in pool if c.uid not in self.used and c.duration >= 3]
         if not pool:
             return []
-        # Záběry použité v posledních N dnech jdou až na konec (kanál nepůsobí šablonovitě)
+        # Hlavní je pořadí z vyhledávání (relevance). Ostatní jen mírně posouvá – dřív se nedávno
+        # použité nebo „špatně“ orientované záběry vyřazovaly úplně, i když k větě seděly nejlíp.
         now = time.time()
-        fresh = [c for c in pool if now - self._stock_mem.get(c.uid, 0) > self.cfg.stock_reuse_days * 86400]
-        if fresh:
-            pool = fresh
-        else:
-            pool.sort(key=lambda c: self._stock_mem.get(c.uid, 0))
-        # Přednost: správná orientace (Pixabay má hlavně videa na šířku – ta se jinak ořežou na střed),
-        # pak dost dlouhé záběry
         portrait = self.orientation == "portrait"
-        same = [c for c in pool if (c.height > c.width) == portrait]
-        pool = same or pool
-        long_enough = [c for c in pool if c.duration >= duration + 0.5]
-        return long_enough + [c for c in pool if c not in long_enough]
+        recent = self.cfg.stock_reuse_days * 86400
+        # nedávno použité seřazené od nejstaršího použití: čím čerstvěji použitý, tím větší postih
+        used_recently = sorted((c for c in pool if now - self._stock_mem.get(c.uid, 0) < recent),
+                               key=lambda c: self._stock_mem.get(c.uid, 0))
+        recency = {c.uid: n for n, c in enumerate(used_recently)}
+
+        def rank(item: tuple[int, Stock]) -> float:
+            i, c = item
+            score = float(i)
+            if (c.height > c.width) == portrait:
+                score -= 3  # správná orientace (na šířku se ořízne na střed)
+            if c.duration < duration + 0.5:
+                score += 5  # krátký záběr by se musel opakovat
+            if c.uid in recency:
+                score += 8 + 3 * recency[c.uid]  # nedávno použitý: až za podobně vhodnými čerstvými
+            return score
+
+        return [c for _, c in sorted(enumerate(pool), key=rank)]
 
     def candidates(self, keywords: list[str], duration: float, n: int) -> list[Stock]:
-        """Až n různých kandidátů s náhledem napříč klíčovými slovy věty (pro kontrolu záběrů)."""
+        """Až n různých kandidátů s náhledem napříč VŠEMI hledanými výrazy věty (střídavě: nejlepší
+        z každého výrazu, pak druhý nejlepší…), ať jeden nepovedený výraz nezablokuje celou větu."""
+        pools = [[c for c in self._pool(kw, duration)[:6] if c.thumb] for kw in keywords]
         out: list[Stock] = []
-        for kw in keywords:
-            for c in self._pool(kw, duration)[:6]:
-                if c.thumb and c.uid not in {x.uid for x in out}:
-                    out.append(c)
+        for rank in range(6):
+            for pool in pools:
+                if rank < len(pool) and pool[rank].uid not in {x.uid for x in out}:
+                    out.append(pool[rank])
                 if len(out) >= n:
                     return out
         return out
@@ -290,7 +300,7 @@ class BrollPicker:
                 pool = [c for c in self._pool(opt, duration) if c.uid not in (avoid or ())]  # zamítnuté pryč
                 if not pool:
                     continue
-                c = self.rng.choice(pool[:6])  # mírná náhodnost proti opakování stejných videí
+                c = pool[0]  # nejrelevantnější; opakování brání `used` a paměť použitých záběrů
             path = self.cache / f"{c.uid}.mp4"
             if not path.exists():
                 try:

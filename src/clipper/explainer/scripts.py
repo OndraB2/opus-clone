@@ -45,8 +45,12 @@ class LowerThird(BaseModel):
 
 class Line(BaseModel):
     text: str = Field(description="One spoken sentence of the narration")
-    broll: list[str] = Field(description="2-3 concrete visual stock-footage search terms in English, "
-                                         "e.g. 'warehouse robots', 'city traffic night'")
+    broll: list[str] = Field(description=(
+        "3 stock-footage search terms in English, 1-3 words each, for what the viewer should SEE while this "
+        "exact sentence is spoken. Literal and filmable (objects, places, people doing things), as found in "
+        "Pexels/Pixabay. Stock libraries have no brands or real people: describe the look instead "
+        "(Costco -> 'warehouse store aisle', a CEO -> 'businessman on stage', Bitcoin -> 'crypto coins'). "
+        "Most specific first; the last one a safe generic shot that still fits (e.g. 'counting money')."))
     emphasis: list[str] = Field(default_factory=list, description=(
         "0-2 words copied exactly from this sentence to highlight on screen: the number, name or key "
         "concept carrying its meaning. Never filler words."))
@@ -129,8 +133,9 @@ the author's or company's name - lead with the viewer's problem, a striking imag
 Also avoid the opening words and patterns of the channel's recent titles if they are listed.
 - Short, punchy spoken sentences; one idea per sentence; build tension, then pay it off.
 - End with a satisfying conclusion or lesson (a call-to-action is added separately - do not write one).
-- For every sentence give 2-3 concrete, filmable stock-footage search terms (objects, places, \
-actions - not abstract words like "success").
+- For every sentence give 3 stock-footage search terms that show what THAT sentence says (see the \
+`broll` field): literal, filmable, 1-3 words, no brand or person names, never abstract words like \
+"success" or "growth".
 - Add a `graphic` to at most 2 sentences per script (never the first one), only where a concrete \
 number, comparison or timeline from the source makes the point land. Values must come from the source.
 - For every sentence mark 0-2 emphasis words (copied exactly from the sentence): the number, name or \

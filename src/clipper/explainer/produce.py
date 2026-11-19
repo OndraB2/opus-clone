@@ -109,9 +109,9 @@ def _plan_shots(picker: BrollPicker, broll: list[list[str]], times: list[tuple[f
             continue
         n = max(1, round(span / MAX_SHOT))
         step = span / n
-        for k in range(n):
-            s, e = start + k * step, start + (k + 1) * step
-            rotated = kws[k % len(kws):] + kws[:k % len(kws)] if kws else []
+        for j in range(n):  # j = záběr uvnitř věty, k = věta (kontrola záběrů je po větách)
+            s, e = start + j * step, start + (j + 1) * step
+            rotated = kws[j % len(kws):] + kws[:j % len(kws)] if kws else []
             out.append((picker.shot(rotated, e - s, allow_gameplay=allow_gameplay,
                                     prefer=(prefer or {}).get(k), avoid=(avoid or {}).get(k)), s, e))
     return picker.finalize(out)  # gameplay záběry z jednoho úseku přesně potřebné délky

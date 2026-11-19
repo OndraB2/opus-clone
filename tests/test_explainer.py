@@ -459,3 +459,22 @@ def test_longform_can_use_its_own_voice(tmp_path, monkeypatch):
         with pytest.raises(Stop):
             produce_mod.produce(["Hi."], [["a"]], cfg, tmp_path / "o.mp4", landscape=landscape)
     assert seen == [("elevenlabs", "EL1"), ("openai", "verse")]
+
+
+def test_verified_shots_go_to_their_own_sentence(tmp_path, monkeypatch):
+    """Dřív vnitřní smyčka přepsala index věty: schválené záběry 1. věty dostával 1. záběr každé věty."""
+    from clipper.explainer.broll import BrollPicker, Stock
+    _fresh_settings(tmp_path, monkeypatch)
+    _pixabay_mock(monkeypatch, list(range(1, 13)))
+    picker = BrollPicker(ExplainerConfig(background="stock", gameplay_dir=tmp_path / "none"), "portrait")
+    for i in range(1, 13):
+        (picker.cache / f"pixabay_{i}_1080.mp4").write_bytes(b"x")
+    hook = Stock("pixabay_1_1080", 20, 1080, 1920, "u", "U1", "Pixabay")
+    other = Stock("pixabay_10_1080", 20, 1080, 1920, "u", "U10", "Pixabay")  # až 10. ve výsledcích
+    # 2 věty; druhá je dlouhá (3 záběry). Kontrola: věta 0 → hook, věta 1 → other
+    shots = _plan_shots(picker, [["a"], ["b"]], [(0, 4), (4, 17)], prefer={0: [hook], 1: [other]},
+                        avoid={0: set(), 1: {"pixabay_1_1080"}})
+    names = [sh.path.name for sh, _, _ in shots]
+    assert names[0] == "pixabay_1_1080.mp4"
+    assert names[1] == "pixabay_10_1080.mp4"  # první záběr 2. věty = její schválený, ne ten z 1. věty
+    assert "pixabay_1_1080.mp4" not in names[1:]

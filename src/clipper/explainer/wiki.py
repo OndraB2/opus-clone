@@ -57,7 +57,8 @@ turning points, not as an encyclopedia entry.
 offer the obvious explanation, then overturn it (roughly a quarter of the way in) to reveal the real, \
 deeper story - make that reversal unmistakable, or viewers think they already know the answer and leave.
 - 4-6 chapters in chronological or dramatic order; each chapter has one clear takeaway.
-- Short spoken sentences. Each sentence gets 2-3 concrete, filmable stock-footage search terms.
+- Short spoken sentences. Each sentence gets 3 literal stock-footage search terms for what that sentence \
+shows (1-3 words, no brand or person names, last one a safe generic fallback - see the `broll` field).
 - Real photos: when a photo list is provided, set `photo` on sentences the photo truly shows (a person, \
 place, product or event being discussed) - roughly every second or third sentence while relevant, each \
 photo at most twice, never a mismatched one.
