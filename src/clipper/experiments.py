@@ -290,7 +290,7 @@ def report() -> list[ExperimentReport]:
                 groups.setdefault((name, key), {}).setdefault(v, [])
     for c, v, p in items:
         for key, variant in (c.payload.get("exp") or {}).items():
-            if key in EXPERIMENTS:
+            if key in EXPERIMENTS and variant in VARIANT_LABELS:  # neznámé = vymyšlené Claudem (např. „lesson“)
                 groups.setdefault((v.client, key), {}).setdefault(variant, []).append((c, p))
     out = []
     for (client, key), variants in groups.items():

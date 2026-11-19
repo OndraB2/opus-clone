@@ -47,10 +47,12 @@ def build_fields(cfg: PublishConfig, title: str, description: str, hashtags: lis
             ("youtube_title", yt_title if kind == "longform" else f"{yt_title} #shorts"[:100]),
             ("youtube_description", "\n\n".join(x for x in [description, " ".join(tags)] if x)),
             ("privacyStatus", cfg.youtube_privacy),
+            ("categoryId", cfg.youtube_category),
         ]
         fields += [("tags[]", t.lstrip("#")) for t in tags]
-        if ai:  # „Altered or synthetic content“: AI hlas jako vypravěč označení vyžaduje
-            fields.append(("containsSyntheticMedia", "true"))
+        # Vždy výslovně: Upload-Post bere `is_ai_generated` (posílá se kvůli Instagramu) i jako alias
+        # pro YouTube, takže bez tohoto pole by YouTube štítek dostal i tam, kde nepatří.
+        fields.append(("containsSyntheticMedia", "true" if ai and cfg.youtube_ai_label else "false"))
     if "tiktok" in platforms:
         fields.append(("tiktok_title", caption[:2200]))
         if ai:

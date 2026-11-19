@@ -137,6 +137,13 @@ class PublishConfig(BaseModel):
     slots: list[str] = Field(default_factory=lambda: ["10:00", "18:00"])
     max_per_day: int = 2
     youtube_privacy: Literal["public", "unlisted", "private"] = "public"
+    # Štítek „Altered or synthetic content“ na YouTube. Podle YouTube jen pro realistický obsah, který
+    # může klamat (skutečná osoba říká, co neřekla; upravený záznam skutečné události; realistická
+    # vymyšlená scéna; hudba jako hlavní obsah). Neutrální AI vypravěč nad stock záběry mezi ně nepatří.
+    youtube_ai_label: bool = False
+    # Kategorie YouTube (categoryId): 22 People & Blogs (výchozí YouTube), 27 Education,
+    # 28 Science & Technology, 24 Entertainment
+    youtube_category: str = "22"
 
 
 class LongformConfig(BaseModel):

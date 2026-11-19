@@ -88,6 +88,15 @@ Originality rules (hard requirements):
 - Add value: context, a concrete example, a number, a counter-intuitive takeaway or a practical lesson.
 - Facts must be accurate; if the transcript contains a claim you cannot verify, frame it as the \
 speaker's opinion.
+
+Broad appeal (the glance test):
+- Pick ideas that matter to someone who has never heard of the guest or their company. The hook and \
+title must be about a universal question, a famous company/person or an everyday problem - never \
+about an unknown company, founder or niche industry process.
+- A small company or guest may appear as the example that proves the point, but not as the subject \
+(not "How Figure cut loan costs with blockchain" but "Why getting a mortgage still takes 45 days").
+- Skip ideas that only people inside one trade would care about, even if they are interesting. \
+Score such scripts below 60.
 """
 
 BOOK_INTRO = """You are a head writer for a faceless short-form video channel (YouTube Shorts, \
@@ -109,10 +118,15 @@ Script craft:
 - Sentence 1 is the hook: a bold, specific, curiosity-creating statement or question, max ~12 words, \
 understandable instantly with zero context (viewers decide to swipe within 1-2 seconds). No greetings, \
 no "In this video", no setup before it.
-- Title: it is also shown on screen during the first ~3 seconds, so it is part of the hook. Name the \
-concrete subject - a person, company, number or thing ("America Ran Its Lights on Old Soviet Nukes", \
-"Why a 50-Person SpaceX Was Destined to Beat Giants"). Never vague teaser formulas that hide the subject \
-("The Hidden Reason...", "...Isn't What You'd Guess", "The Truth About...", "The Secret...").
+- Title: it is also shown on screen during the first ~3 seconds, so it is part of the hook. Make it \
+concrete - a specific thing, number, image or everyday problem ("America Ran Its Lights on Old Soviet \
+Nukes", "Why Big Fires Eat Logs That Kill Small Ones", "Why Reading Minds Is Making You Miserable"). \
+Never vague teaser formulas that hide the subject ("The Hidden Reason...", "...Isn't What You'd Guess", \
+"The Truth About...", "The Secret...").
+- Title variety: every title needs a different structure and opening words. Never start most titles \
+with the same name (e.g. "Marcus Aurelius' ...", "Tesla ..."); at most one title per batch may open with \
+the author's or company's name - lead with the viewer's problem, a striking image or a question instead. \
+Also avoid the opening words and patterns of the channel's recent titles if they are listed.
 - Short, punchy spoken sentences; one idea per sentence; build tension, then pay it off.
 - End with a satisfying conclusion or lesson (a call-to-action is added separately - do not write one).
 - For every sentence give 2-3 concrete, filmable stock-footage search terms (objects, places, \
@@ -135,14 +149,21 @@ def _transcript_text(t: Transcript) -> str:
 
 
 def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
-                  known_angles: list[str], kind: str = "podcast") -> list[Script]:
-    """kind: "podcast" (přepis s časy) | "book" (úryvek z knihy, která je volným dílem)."""
+                  known_angles: list[str], kind: str = "podcast",
+                  recent_titles: list[str] | None = None) -> list[Script]:
+    """kind: "podcast" (přepis s časy) | "book" (úryvek z knihy, která je volným dílem).
+
+    recent_titles: poslední názvy kanálu – Claude je nemá napodobovat (šablonovité názvy = slabší dosah).
+    """
     ex = cfg.explainer
     count = ex.shorts_per_episode
     avoid = ""
     if known_angles:
         avoid = "\n\nThe channel already covered these ideas - do NOT repeat them:\n" + "\n".join(
             f"- {a}" for a in known_angles[-80:])
+    if recent_titles:
+        avoid += ("\n\nRecent titles on the channel - do NOT reuse their opening words or structure:\n"
+                  + "\n".join(f"- {t}" for t in recent_titles[-20:]))
     niche = f"\nChannel niche: {ex.niche}." if ex.niche else ""
     extra = f"\nChannel instructions: {cfg.instructions}" if cfg.instructions else ""
     hooks = rotation(ex.experiments.hook, count + 2)  # experiment: náhodně přidělené typy háčku
@@ -162,10 +183,11 @@ def write_scripts(t: Transcript, cfg: ClientConfig, episode_title: str,
         f"{avoid}\n\n<{tag}>\n{body}\n</{tag}>"
     )
     plan = claude.parse(system_prompt(kind), user, ScriptPlan, label="scénáře")
-    for sc, hook in zip(plan.scripts, hooks):
-        sc.hook_style = hook  # přidělení platí podle pořadí, ne podle toho, co Claude vyplnil
-    for sc, ending in zip(plan.scripts, endings):
-        sc.ending = ending
+    # přidělení platí podle pořadí, ne podle toho, co Claude vyplnil (bez experimentu si pole
+    # vymýšlí, např. ending="lesson", a ve vyhodnocení by vznikla falešná varianta)
+    for i, sc in enumerate(plan.scripts):
+        sc.hook_style = hooks[i] if i < len(hooks) else ""
+        sc.ending = endings[i] if i < len(endings) else ""
     return plan.scripts
 
 

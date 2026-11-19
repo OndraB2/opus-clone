@@ -185,8 +185,8 @@ def _fetch_episodes(podcast: Podcast, since: datetime) -> list[Episode]:
 
 class EpisodePick(BaseModel):
     index: int = Field(description="Index of the episode in the list")
-    score: int = Field(description="1-100: how likely the episode contains strong, original, "
-                                   "explainable ideas for the channel")
+    score: int = Field(description="1-100: how likely the episode yields ideas that a broad audience "
+                                   "(people who never heard of the guest) would stop scrolling for")
     reason: str = Field(description="One short sentence")
 
 
@@ -198,10 +198,24 @@ RANK_SYSTEM = """You pick source episodes for a faceless short-form channel that
 IDEAS into original narrated explainers. Judge only from the podcast name, episode title and \
 description.
 
-Prefer: interviews with founders, operators, investors or researchers who share concrete stories, \
-numbers, frameworks and counter-intuitive lessons that fit the channel niche.
-Avoid: news recaps, Q&A/call-in shows, trailers, reruns/"best of" compilations, ads, politics, \
-episodes that are mostly banter, and anything off-niche."""
+The most important criterion is BROAD APPEAL: a stranger scrolling Shorts, who has never heard of \
+the podcast or the guest, must care about the topic within one second.
+
+Prefer:
+- Famous companies, products or people (Apple, Tesla, SpaceX, OpenAI, Costco, Nvidia, Buffett, Musk) \
+or a big question everyone has an opinion on (AI and jobs, getting rich, why prices rise, why giants fail).
+- Topics touching everyday life: money, careers, work, technology people use, big-brand stories.
+- Guests who share concrete stories, numbers and counter-intuitive lessons about those topics.
+
+Avoid:
+- Narrow trade or B2B topics: a single industry's operations (construction contractors, mortgage \
+processing, insurance, logistics software, government bids), enterprise tools, niche fintech.
+- Episodes centred on a small company or a person the audience does not know, unless the lesson \
+is clearly universal from the title alone.
+- News recaps, Q&A/call-in shows, trailers, reruns/"best of" compilations, ads, politics, banter, \
+and anything off-niche.
+
+Score honestly: a solid but narrow industry interview is 40-55, not 70."""
 
 
 def rank_episodes(episodes: list[Episode], cfg: ClientConfig, count: int) -> list[tuple[Episode, EpisodePick]]:

@@ -62,7 +62,8 @@ def test_write_scripts_assigns_hooks_in_prompt(monkeypatch):
     cfg = ClientConfig(name="x", explainer=ExplainerConfig(
         shorts_per_episode=2, experiments=ExperimentsConfig(hook=["question", "number"])))
     t = Transcript(words=[], segments=[Segment(text="hello", s=0, e=1)])
-    out = write_scripts(t, cfg, "Ep", [])
+    out = write_scripts(t, cfg, "Ep", [], recent_titles=["Marcus Aurelius' Listening Rule"])
+    assert "Recent titles" in seen["user"] and "Marcus Aurelius' Listening Rule" in seen["user"]
     assert "Hook experiment" in seen["user"]
     assert Counter(s.hook_style for s in out) == {"question": 2, "number": 2}  # přepíše hodnotu od Claude
     for i, s in enumerate(out, 1):
@@ -136,7 +137,7 @@ def test_write_scripts_assigns_endings_and_filter_allows_short_loops(monkeypatch
     def fake_parse(system, user, model, **kw):
         seen["user"] = user
         return ScriptPlan(scripts=[Script(angle=f"a{i}", title="t", lines=[Line(text=text, broll=["y"])],
-                                          description="d", hashtags=[], source_ts=0, score=80)
+                                          description="d", hashtags=[], source_ts=0, score=80, hook_style="story")
                                    for i in range(4)])
 
     monkeypatch.setattr(claude, "parse", fake_parse)
@@ -147,6 +148,7 @@ def test_write_scripts_assigns_endings_and_filter_allows_short_loops(monkeypatch
     assert "Ending experiment" in seen["user"] and "SEAMLESS LOOP" in seen["user"]
     assert "Hook experiment" not in seen["user"]
     assert Counter(s.ending for s in out) == {"cta": 2, "loop": 2}
+    assert all(s.hook_style == "" for s in out)  # háček se netestuje → prázdné, i kdyby ho Claude vyplnil
     kept = filter_scripts(out, t, cfg)
     assert [s.ending for s in kept] == ["loop", "loop"]
 
@@ -252,3 +254,22 @@ def test_import_matches_truncated_response_and_title_and_counts_unassigned(tmp_p
     assert experiments.import_stats(rows) == (3, 3, 1, 0)  # třetí short je bez varianty
     [rep] = experiments.report()
     assert {r.variant: r.with_data for r in rep.rows} == {"question": 1, "story": 1}
+
+
+def test_reject_cancels_scheduled_post_but_not_published(tmp_path, monkeypatch):
+    from clipper import notify, pipeline
+    from clipper.db import Clip, ClipKind, ClipStatus, Post, PostStatus, Video, session, utcnow
+    (tmp_path / "config" / "clients").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "clients" / "ch.yaml").write_text("mode: explainer\n")
+    monkeypatch.setattr(notify, "update_status", lambda *a, **k: None)
+    with session() as s:
+        s.add(Video(id="v", client="ch", source="x", title="Zdroj"))
+        for i, (cs, ps) in enumerate([(ClipStatus.SCHEDULED, PostStatus.SCHEDULED),
+                                      (ClipStatus.PUBLISHED, PostStatus.PUBLISHED)], 1):
+            s.add(Clip(id=i, video_id="v", idx=i, kind=ClipKind.SHORT, start=0, end=30, title=f"K{i}", status=cs))
+            s.add(Post(clip_id=i, client="ch", scheduled_at=utcnow(), status=ps))
+        s.commit()
+    assert pipeline.decide(1, False).status == ClipStatus.REJECTED
+    assert pipeline.decide(2, False).status == ClipStatus.PUBLISHED  # vydané se nemění
+    with session() as s:
+        assert [p.clip_id for p in s.exec(pipeline.select(Post))] == [2]

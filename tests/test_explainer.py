@@ -81,14 +81,18 @@ def test_upload_fields_longform_and_ai_flags():
     for k, v in build_fields(cfg, "Big Title", "Desc", ["#x"], "rid", kind="longform"):
         d.setdefault(k, []).append(v)
     assert d["platform[]"] == ["youtube"] and d["youtube_title"] == ["Big Title"]
-    assert d["containsSyntheticMedia"] == ["true"]  # dlouhé video jde jen na YouTube → bez aliasu z Instagramu
+    assert d["categoryId"] == ["22"]
+    assert d["containsSyntheticMedia"] == ["false"]  # neutrální AI vypravěč štítek nepotřebuje
     s = {}
     for k, v in build_fields(cfg, "T", "D", [], "rid", kind="short"):
         s.setdefault(k, []).append(v)
     assert s["is_aigc"] == ["true"] and s["is_ai_generated"] == ["true"]
+    assert s["containsSyntheticMedia"] == ["false"]  # alias z Instagramu nesmí YouTube označit
+    labeled = dict(build_fields(cfg.model_copy(update={"youtube_ai_label": True}), "T", "D", [], "rid", kind="short"))
+    assert labeled["containsSyntheticMedia"] == "true"
     assert s["youtube_title"] == ["T #shorts"]
     c = dict(build_fields(cfg, "T", "D", [], "rid", kind="cut"))
-    assert "is_aigc" not in c and "containsSyntheticMedia" not in c
+    assert "is_aigc" not in c and c["containsSyntheticMedia"] == "false"
 
 
 def test_db_migration_adds_columns(tmp_path, monkeypatch):

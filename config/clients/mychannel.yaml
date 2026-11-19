@@ -11,7 +11,7 @@ sources:
     country: us
     categories: [Entrepreneurship, Investing, Technology]
     top_n: 30               # podcastů z každé kategorie
-    episodes_per_day: 1     # 1 epizoda × 4 shorty = 4 shorty/den = počet slotů (~0,45 $/den)
+    episodes_per_day: 1     # 1 epizoda × 2 shorty = 2 shorty/den = počet slotů
     max_age_days: 4
     min_score: 60
     blocklist: []           # např. ["The Daily", "Ramsey"]
@@ -22,7 +22,7 @@ sources:
 explainer:
   language: English
   niche: "business, startups, money, tech"
-  shorts_per_episode: 4
+  shorts_per_episode: 2     # 2026-11-12: ze 4 na 2 – potlačený dosah, méně „masové výroby“
   min_score: 65
   tts_provider: openai      # openai | elevenlabs | piper (zdarma, offline)
   voices: []                # prázdné = výchozí (openai: onyx, nova, ash) – rotují se
@@ -68,9 +68,11 @@ approval: telegram          # první týdny kontrolovat ručně, pak auto
 
 publish:
   enabled: true
+  youtube_ai_label: false     # neutrální AI vypravěč štítek „Altered or synthetic content“ nepotřebuje
+  youtube_category: "27"     # Education (výchozí 22 = People & Blogs)
   youtube_privacy: public      # public | unlisted | private
   profile: "default"           # název profilu v Upload-Post (GET /api/uploadposts/users)
   platforms: [youtube, instagram]   # TikTok přidat, až bude v Upload-Post připojený
   timezone: America/New_York   # globální/US publikum
-  slots: ["08:00", "12:00", "16:00", "20:00"]
-  max_per_day: 4               # = shorts_per_episode × episodes_per_day, ať se fronta nehromadí
+  slots: ["12:00", "20:00"]
+  max_per_day: 2               # = shorts_per_episode × episodes_per_day, ať se fronta nehromadí

@@ -194,11 +194,13 @@ def _step_scripts(v: Video, cfg: ClientConfig) -> None:
         raw = ScriptPlan.model_validate_json(cache.read_text()).scripts
     else:
         with session() as s:
-            known = [c.payload.get("angle", "") for c in s.exec(
+            older = list(s.exec(
                 select(Clip).join(Video).where(Video.client == cfg.name, Clip.kind == ClipKind.SHORT,
-                                               Clip.video_id != v.id))]
+                                               Clip.video_id != v.id).order_by(Clip.created_at)))
+        known = [c.payload.get("angle", "") for c in older]
+        titles = [c.title for c in older if c.title and c.status != ClipStatus.REJECTED]
         kind = "book" if v.id.startswith("book:") else "podcast"
-        raw = write_scripts(t, cfg, v.title, [a for a in known if a], kind=kind)
+        raw = write_scripts(t, cfg, v.title, [a for a in known if a], kind=kind, recent_titles=titles)
         cache.write_text(ScriptPlan(scripts=raw).model_dump_json(indent=1))
     scripts = filter_scripts(raw, t, cfg)
     if not scripts:
@@ -500,6 +502,17 @@ def set_decision(clip_id: int, approve: bool) -> Clip:
             c.status = ClipStatus.APPROVED if approve else ClipStatus.REJECTED
             s.add(c)
             s.commit()
+        elif not approve and c.status in (ClipStatus.APPROVED, ClipStatus.SCHEDULED):
+            # zamítnutí už naplánovaného klipu: zrušit posty, které ještě neodešly
+            posts = list(s.exec(select(Post).where(Post.clip_id == c.id)))
+            if all(p.status in (PostStatus.SCHEDULED, PostStatus.FAILED) for p in posts):
+                for p in posts:
+                    s.delete(p)
+                c.status = ClipStatus.REJECTED
+                s.add(c)
+                s.commit()
+            else:
+                log.warning("Klip #%s už se odesílá / vyšel – zamítnutí nic nezmění", c.id)
         return c
 
 

@@ -9,7 +9,7 @@ instructions: >-
 sources:
   books:
     enabled: true
-    parts_per_day: 1          # 1 část denně → 4 shorty
+    parts_per_day: 1          # 1 část denně → 2 shorty
     words_per_part: 3500
     items:                    # pořadí = pořadí zpracování; ID z gutenberg.org
       - {gutenberg_id: 2680, title: "Meditations", author: "Marcus Aurelius", skip_parts: 2}  # 0–1 = úvod překladatele
@@ -21,7 +21,7 @@ sources:
 explainer:
   language: English
   niche: "stoicism, philosophy, mindset, self-discipline"
-  shorts_per_episode: 4
+  shorts_per_episode: 2       # 2026-11-12: ze 4 na 2 – potlačený dosah, méně „masové výroby“
   min_score: 65
   max_copied_words: 30        # volné dílo → smí citovat jednu krátkou větu autora
   tts_provider: openai
@@ -67,7 +67,9 @@ publish:
   enabled: true
   profile: "MarbleMind"       # název profilu v Upload-Post (Basic = až 5 profilů)
   platforms: [youtube, instagram]   # oba připojené v profilu MarbleMind
+  youtube_ai_label: false     # neutrální AI vypravěč štítek „Altered or synthetic content“ nepotřebuje
+  youtube_category: "27"     # Education (výchozí 22 = People & Blogs)
   youtube_privacy: public
   timezone: America/New_York
-  slots: ["07:00", "11:00", "15:00", "21:00"]
-  max_per_day: 4
+  slots: ["11:00", "21:00"]
+  max_per_day: 2
